@@ -3,10 +3,11 @@
  * - ฟอนต์ Google: ใช้ของในแคชก่อน (ไฟล์ฟอนต์ไม่เปลี่ยน)
  * - ข้อมูลงานอยู่ใน LocalStorage ไม่ได้ผ่านไฟล์นี้
  */
-const CACHE = 'nwl-task-v3-1';
+const CACHE = 'nwl-task-v3-2';
 const SHELL = [
   './',
   './style.css',
+  './mindmap.js',
   './app.js',
   './manifest.webmanifest',
   './favicon.ico',

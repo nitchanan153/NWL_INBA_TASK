@@ -376,12 +376,120 @@ dialog.drawer[open] { display: flex; flex-direction: column; }
 #toast-actions { display: flex; gap: 6px; }
 #toast-actions:empty { display: none; }
 
+/* ---------- แท็บมุมมอง (ตารางงาน / Mind Map / แผนผังงาน) ---------- */
+.tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet-2); }
+.tab { padding: 8px 13px; border-radius: 7px; font: 500 13px/1 var(--font-body); color: var(--muted); white-space: nowrap; transition: background-color .15s, color .15s; }
+.tab:hover { color: var(--ink); background: var(--sheet); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--sheet); }
+[data-k="none"] { --k: var(--muted); --kbg: var(--sheet-2); }
+
+.view-panel { flex: 1 1 auto; min-height: 380px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.view-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.view-bar .field { font-family: var(--font-body); font-size: 13px; }
+.vw-q { width: 200px; max-width: 100%; }
+.uncat-chip { cursor: pointer; border-color: var(--wip); background: var(--wip-bg); color: var(--wip); }
+.uncat-chip b { color: inherit; }
+.mm-wrap, .tr-wrap {
+  flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px;
+}
+.mm-empty { padding: 48px 20px; text-align: center; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+
+/* Mind Map: ศูนย์กลาง → หมวดหลัก → หมวดย่อย (เส้นเชื่อมวาดด้วย SVG ตามตำแหน่งจริง) */
+.mm { padding: 26px 22px; min-width: 100%; }
+.mm-stage { position: relative; display: flex; align-items: center; justify-content: center; gap: 64px; width: max-content; min-width: 100%; }
+.mm-stage.one, .mm-stage.stack { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 22px; }
+.mm-links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.mm-col { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 18px; }
+.mm-stage.one .mm-col { padding-left: 58px; }
+.mm-stage.stack .mm-col { padding-left: 42px; gap: 16px; }
+.mm-blk { display: flex; align-items: center; gap: 46px; }
+.mm-blk.L { justify-content: flex-end; }
+.mm-stage.stack .mm-blk { flex-direction: column; align-items: flex-start; gap: 7px; }
+.mm-stage.stack .mm-subs { padding-left: 36px; }
+.mm-subs { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.mm-blk.L .mm-subs { align-items: flex-end; }
+.mm-br {
+  position: relative; width: 230px; padding: 10px 14px; border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  background: var(--c); color: #fff; box-shadow: 0 8px 20px -12px var(--c);
+  transition: transform .15s, box-shadow .15s;
+}
+.mm-br:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -10px var(--c); }
+.mm-br.uncat { background: var(--sheet); color: var(--ink); border: 1.5px dashed var(--c); box-shadow: none; }
+.mm-bn { font: 600 15px/1.3 var(--font-display); text-wrap: balance; }
+.mm-bs { font: 400 12px/1.3 var(--font-body); opacity: .9; }
+.mm-bar { width: 70%; height: 4px; margin-top: 3px; border-radius: 99px; background: rgba(255, 255, 255, .3); overflow: hidden; }
+.mm-bar i { display: block; height: 100%; background: #fff; border-radius: 99px; }
+.mm-br.uncat .mm-bar { background: var(--rule); }
+.mm-br.uncat .mm-bar i { background: var(--c); }
+.mm-sub {
+  position: relative; display: inline-flex; align-items: center; gap: 9px; padding: 5px 12px; border-radius: 999px;
+  border: 1.5px solid var(--c); background: var(--sheet); background: color-mix(in srgb, var(--c) 9%, var(--sheet));
+  color: var(--ink); font: 500 13px/1.35 var(--font-body); white-space: nowrap; transition: background-color .15s;
+}
+.mm-sub:hover { background: color-mix(in srgb, var(--c) 20%, var(--sheet)); }
+.mm-sub b { font: 600 12px var(--font-mono); color: var(--c); color: color-mix(in srgb, var(--c) 75%, var(--ink)); }
+.mm-center {
+  position: relative; z-index: 1; flex: none; width: 196px; height: 196px; border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center;
+  background: var(--ink); color: var(--sheet); box-shadow: 0 14px 30px -16px rgba(0, 0, 0, .45);
+}
+.mm-center b { font: 600 22px/1.2 var(--font-display); margin-bottom: 2px; }
+.mm-center span { font-size: 12.5px; opacity: .85; }
+.mm-stage.one .mm-center, .mm-stage.stack .mm-center { width: auto; height: auto; border-radius: 14px; padding: 12px 20px; align-items: flex-start; text-align: left; }
+
+/* แผนผังงาน: หมวดหลัก → หมวดย่อย → รายการงาน */
+.tr-wrap { padding: 4px 18px 26px; }
+.tr-branch { border-left: 4px solid var(--c); padding: 4px 0 6px 14px; margin-top: 16px; }
+.tr-branch.uncat { border-left-style: dashed; }
+.tr-bhead { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; background: var(--sheet); }
+.tr-bhead h3 { font: 600 17px/1.3 var(--font-display); display: flex; align-items: center; gap: 8px; }
+.tr-bhead h3::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
+.tr-meta { font-size: 12.5px; color: var(--muted); }
+.tr-bhead .meter { width: 90px; }
+.tr-bhead b { font-size: 12px; color: var(--muted); font-weight: 500; }
+.tr-hint { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.tr-sub h4 { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font: 600 13px/1.3 var(--font-body); color: var(--muted); }
+.tr-sub h4 span { font: 500 11.5px var(--font-mono); padding: 1px 7px; border-radius: 99px; background: var(--sheet-2); border: 1px solid var(--rule); }
+.tr-branch.flash, .tr-sub.flash { animation: flash 1.9s ease-out; border-radius: 6px; }
+.tr-item {
+  display: grid; grid-template-columns: 122px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
+  padding: 7px 4px; border-bottom: 1px solid var(--rule);
+}
+.tr-item:hover { background: var(--sheet-2); }
+.chip.st { justify-content: center; padding: 3px 8px; font-size: 12px; }
+.tr-label { font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.tr-item:has(.chip.st[data-k="cancel"]) .tr-label { text-decoration: line-through; color: var(--muted); }
+.tr-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; }
+.tr-n { font: 500 11.5px/1.5 var(--font-mono); color: var(--muted); padding: 0 7px; border: 1px solid var(--rule); border-radius: 99px; }
+.tr-man { font-size: 11px; line-height: 1.6; color: var(--accent); background: var(--accent-soft); padding: 0 7px; border-radius: 99px; }
+.tr-item:hover .lk.tool, .tr-item:focus-within .lk.tool { display: inline-flex; }
+.tr-sel { max-width: 240px; padding: 4px 6px; font: 400 12px var(--font-body); }
+
+/* หน้าต่างจัดการหมวด */
+dialog.panel.wide { width: min(780px, calc(100vw - 32px)); }
+.cats-text {
+  width: 100%; min-height: 300px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--sheet-2); color: var(--ink); font: 400 12.5px/1.65 var(--font-mono), var(--font-body);
+  white-space: pre; overflow: auto; resize: vertical;
+}
+.cats-text:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
 @media (max-width: 640px) {
   .corner, .rowlab { width: 92px; min-width: 92px; max-width: 92px; }
   .rowlab { padding: 10px 9px; font-size: 12px; }
   th.day { width: 212px; min-width: 212px; max-width: 212px; }
   .meter { width: 80px; }
   .chip .lbl { display: none; }
+  .tabs { width: 100%; }
+  .tab { flex: 1; text-align: center; padding: 8px 6px; }
+  .vw-q { width: 100%; }
+  .tr-wrap { padding: 2px 12px 22px; }
+  .tr-bhead .meter, .tr-bhead b { display: none; }
+  .tr-item { grid-template-columns: minmax(0, 1fr); }
+  .tr-item .chip.st { justify-self: start; }
+  .tr-tags { justify-content: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }

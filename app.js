@@ -92,8 +92,10 @@
    *    attend = การมาทำงานของวัน ('' | office | wfa | leave | off)
    *    from   = ที่มาของ Task (ยกมาจาก Task อื่น หรือมาจากงานมอบหมาย)
    *    to     = Task ปลายทางที่ถูกยกไป
+   *    cats   = รายการหมวด/คำค้นของ Mind Map (ข้อความ · null = ใช้หมวดตั้งต้น)
+   *    catMap = งานที่ผู้ใช้ย้ายหมวดเอง { ข้อความงานต้นทาง (ตัวเล็ก): "หมวดหลัก › หมวดย่อย" }
    * ========================================================= */
-  let state = { days: {}, holidays: [] };
+  let state = { days: {}, holidays: [], cats: null, catMap: {} };
   let view = (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() + 1 }; })();
   let cols = [];
 
@@ -226,7 +228,12 @@
       .filter(h => h && isISO(h.date))
       .map(h => ({ date: h.date, name: String(h.name || '') }))
       .sort((a, b) => a.date.localeCompare(b.date));
-    return { days, holidays };
+    const cats = typeof raw.cats === 'string' ? raw.cats : null;
+    const catMap = {};
+    if (raw.catMap && typeof raw.catMap === 'object') {
+      for (const [k, v] of Object.entries(raw.catMap)) if (typeof v === 'string' && v) catMap[k] = v;
+    }
+    return { days, holidays, cats, catMap };
   }
   const ensureDay = iso => (state.days[iso] ||= blankDay());
   const dayHasData = d => !!d && (d.attend !== '' || d.remark !== '' || d.assigns.length > 0 || d.tasks.some(t => t.s !== '' || t.t !== ''));
@@ -236,7 +243,10 @@
   function snapshot() {
     const days = {};
     Object.keys(state.days).sort().forEach(k => { if (dayHasData(state.days[k])) days[k] = state.days[k]; });
-    return { app: 'NWL Task', version: DATA_VERSION, savedAt: new Date().toISOString(), days, holidays: state.holidays };
+    const snap = { app: 'NWL Task', version: DATA_VERSION, savedAt: new Date().toISOString(), days, holidays: state.holidays };
+    if (typeof state.cats === 'string') snap.cats = state.cats;
+    if (Object.keys(state.catMap).length) snap.catMap = state.catMap;
+    return snap;
   }
 
   function load() {
@@ -246,7 +256,7 @@
       if (!raw) for (const k of OLD_KEYS) { raw = localStorage.getItem(k); if (raw) break; }  // ข้อมูลจากเวอร์ชันก่อน
     } catch (e) { /* storage ถูกบล็อก */ }
     if (raw) { try { state = normState(JSON.parse(raw)); saveNow(); return; } catch (e) { /* ข้อมูลเสีย → เริ่มว่าง */ } }
-    state = { days: {}, holidays: [] };   // เปิดครั้งแรก → ตารางว่าง (นำเข้าไฟล์สำรองได้ที่ปุ่ม "ข้อมูล")
+    state = { days: {}, holidays: [], cats: null, catMap: {} };   // เปิดครั้งแรก → ตารางว่าง (นำเข้าไฟล์สำรองได้ที่ปุ่ม "ข้อมูล")
   }
 
   let saveTimer = null;
@@ -557,6 +567,7 @@
     autosizeAll();
     updateBadge();
     updateEmptyHint();
+    if (tab !== 'grid') renderView();   // Mind Map / แผนผังงาน อัปเดตตามข้อมูลล่าสุดเสมอ
   }
   // แถบแนะนำตอนยังไม่มีข้อมูลเลย (เช่น เปิดเว็บครั้งแรกบนโดเมนใหม่)
   function updateEmptyHint() { $('#empty-hint').hidden = hasAnyData(); }
@@ -992,7 +1003,11 @@
     const rd = new FileReader();
     rd.onload = () => {
       try {
+        const prev = { cats: state.cats, catMap: state.catMap };
         state = normState(JSON.parse(rd.result));
+        // ไฟล์สำรองรุ่นก่อนไม่มีหมวดของ Mind Map → ใช้หมวดเดิมในเบราว์เซอร์นี้ต่อ
+        if (state.cats === null) state.cats = prev.cats;
+        if (!Object.keys(state.catMap).length) state.catMap = prev.catMap;
         saveNow(); render(); scrollToDate(todayISO());
         const msg = `นำเข้าแล้ว: ${Object.keys(state.days).length} วันที่มีบันทึก, วันหยุด ${state.holidays.length} วัน`;
         dataMsg(msg); toast(msg);
@@ -1073,10 +1088,174 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   /* =========================================================
-   * 15) เริ่มต้น
+   * 15) มุมมอง Mind Map / แผนผังงาน (ดูโค้ดจัดหมวดใน mindmap.js)
+   *     สร้างใหม่จาก state ทุกครั้งที่เปิดแท็บหรือข้อมูลเปลี่ยน จึงตรงกับตารางงานเสมอ
+   * ========================================================= */
+  const MM = window.NWLMM;
+  const TABS = ['grid', 'mindmap', 'tree'];
+  let tab = 'grid';
+  const vw = { scope: 'all', q: '' };
+  let lastModel = null, lastCats = null;
+  const panel = $('#view-panel'), mmEl = $('#mm'), mmWrap = $('#mm-wrap'), trEl = $('#tr-wrap');
+  const catsText = () => (typeof state.cats === 'string' && state.cats.trim()) ? state.cats : MM.DEFAULT_CATS;
+
+  function setTab(t, keepHash) {
+    if (!TABS.includes(t) || !MM) t = 'grid';
+    tab = t;
+    document.querySelectorAll('.tabs .tab').forEach(b => {
+      const on = b.dataset.tab === t;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    const isGrid = t === 'grid';
+    wrap.hidden = !isGrid;
+    $('#grid-help').hidden = !isGrid;
+    $('#month-stats').hidden = !isGrid;
+    panel.hidden = isGrid;
+    panel.setAttribute('aria-labelledby', `tab-${t}`);
+    if (!keepHash) history.replaceState(null, '', isGrid ? location.pathname + location.search : `#${t}`);
+    if (isGrid) autosizeAll(); else renderView();
+  }
+
+  function viewRange() {
+    if (vw.scope !== 'month') return null;
+    return { from: toISO(view.y, view.m, 1), to: toISO(view.y, view.m, new Date(view.y, view.m, 0).getDate()) };
+  }
+  function scopeLabel() {
+    if (vw.scope === 'month') return `${TH_MONTHS[view.m - 1]} ${view.y + 543}`;
+    const ds = Object.keys(state.days).filter(k => dayHasData(state.days[k])).sort();
+    if (!ds.length) return 'ทุกเดือน';
+    const a = parseISO(ds[0]), b = parseISO(ds[ds.length - 1]);
+    if (a.y === b.y && a.m === b.m) return `${TH_MONTHS[a.m - 1]} ${a.y + 543}`;
+    return `${TH_MON_S[a.m - 1]}${a.y !== b.y ? ` ${a.y + 543}` : ''} – ${TH_MON_S[b.m - 1]} ${b.y + 543}`;
+  }
+  function renderView() {
+    if (tab === 'grid' || !MM) return;
+    lastCats = MM.parseCats(catsText());
+    lastModel = MM.buildModel(state, lastCats, { range: viewRange(), catMap: state.catMap, query: vw.q });
+    const m = lastModel;
+    $('#vw-scope-month').textContent = `เฉพาะ ${TH_MONTHS[view.m - 1]} ${view.y + 543}`;
+    const cnt = k => m.nodes.filter(nd => nd.status === k).length;
+    const done = cnt('✓');
+    let h = `<span class="chip"><b>${m.total}</b> งาน</span>`;
+    h += `<span class="chip" title="จำนวนครั้งที่บันทึกในตาราง รวมวันที่ยกไปทำต่อ"><b>${m.entries}</b> ครั้งที่บันทึก</span>`;
+    h += `<span class="chip" title="สัดส่วนงานที่สถานะล่าสุดเป็น ✓"><span class="meter" aria-hidden="true"><i style="width:${m.total ? Math.round(done / m.total * 100) : 0}%"></i></span><b>${m.total ? Math.round(done / m.total * 100) : 0}%</b></span>`;
+    [['◐', 'wip', 'กำลังทำ'], ['✗', 'fail', 'ไม่เสร็จ'], ['assign', 'assign', 'งานมอบหมายรอทำ']].forEach(([s, k, l]) => {
+      const n = cnt(s);
+      if (n) h += `<span class="chip" data-k="${k}" title="${l}">${s === 'assign' ? '☐' : s} <span class="lbl">${l}</span> <b>${n}</b></span>`;
+    });
+    if (m.uncat) h += `<button type="button" class="chip uncat-chip" id="vw-uncat" title="ดูงานที่ยังไม่เข้าหมวด">ยังไม่จัดหมวด <b>${m.uncat}</b></button>`;
+    $('#vw-stats').innerHTML = h;
+    const empty = vw.q ? `ไม่พบงานที่มีคำว่า "${vw.q}"` : (vw.scope === 'month' ? 'ยังไม่มีงานในเดือนนี้' : 'ยังไม่มีงานที่บันทึก — พิมพ์งานในแท็บ "ตารางงาน" แล้ว Mind Map จะสร้างให้เอง');
+    mmWrap.hidden = tab !== 'mindmap';
+    trEl.hidden = tab !== 'tree';
+    if (tab === 'mindmap') MM.renderMindMap(mmEl, m, { title: 'NWL Task', subtitle: scopeLabel(), emptyText: empty });
+    else MM.renderTree(trEl, m, { fmtDate: fmtShort, emptyText: empty });
+  }
+
+  // ไปยังหมวดในแผนผังงาน แล้วกะพริบให้เห็น
+  function showInTree(bi, si) {
+    setTab('tree');
+    const el = document.getElementById(si != null ? `tr-s-${bi}-${si}` : `tr-b-${bi}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 2000);
+  }
+
+  const tabBtns = [...document.querySelectorAll('.tabs .tab')];
+  tabBtns.forEach((b, i) => {
+    b.addEventListener('click', () => setTab(b.dataset.tab));
+    b.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const n = tabBtns[(i + (e.key === 'ArrowRight' ? 1 : tabBtns.length - 1)) % tabBtns.length];
+      n.focus(); setTab(n.dataset.tab);
+    });
+  });
+  window.addEventListener('hashchange', () => setTab(location.hash.slice(1) || 'grid', true));
+  $('#vw-scope').addEventListener('change', e => { vw.scope = e.target.value; renderView(); });
+  let qT = null;
+  $('#vw-q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { vw.q = e.target.value.trim(); renderView(); }, 160); });
+  $('#vw-stats').addEventListener('click', e => {
+    if (!e.target.closest('#vw-uncat') || !lastModel) return;
+    const bi = lastModel.branches.findIndex(b => b.uncat);
+    if (bi >= 0) showInTree(bi);
+  });
+
+  mmEl.addEventListener('click', e => {
+    const b = e.target.closest('.mm-br, .mm-sub');
+    if (b) showInTree(+b.dataset.b, b.dataset.s != null ? +b.dataset.s : null);
+  });
+  // จอเปลี่ยนขนาด: วาดเส้นใหม่ (หรือสลับรูปแบบ 2 ฝั่ง / 1 ฝั่ง)
+  if ('ResizeObserver' in window) {
+    let rzT = null;
+    new ResizeObserver(() => {
+      if (tab !== 'mindmap') return;
+      clearTimeout(rzT);
+      rzT = setTimeout(() => {
+        if (mmEl.dataset.mode && MM.layoutMode(mmEl.clientWidth) !== mmEl.dataset.mode) renderView();
+        else MM.drawLinks(mmEl);
+      }, 80);
+    }).observe(mmWrap);
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (tab === 'mindmap') MM.drawLinks(mmEl); });
+
+  trEl.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.classList.contains('jump')) {
+      const iso = b.dataset.go, opt = b.dataset.row != null ? { row: +b.dataset.row } : { assign: b.dataset.assign };
+      setTab('grid');
+      requestAnimationFrame(() => jumpTo(iso, opt));
+    } else if (b.classList.contains('tr-move')) {
+      const nd = lastModel && lastModel.nodes[+b.dataset.node];
+      if (!nd) return;
+      b.parentElement.innerHTML = MM.catSelectHTML(lastCats, nd);
+      const sel = trEl.querySelector(`select.tr-sel[data-node="${nd.idx}"]`);
+      if (sel) sel.focus();
+    }
+  });
+  trEl.addEventListener('change', e => {
+    const sel = e.target.closest('select.tr-sel');
+    if (!sel || !lastModel) return;
+    const nd = lastModel.nodes[+sel.dataset.node];
+    if (!nd) return;
+    nd.okeys.forEach(k => { if (sel.value) state.catMap[k] = sel.value; else delete state.catMap[k]; });
+    saveNow();
+    renderView();
+    toast(sel.value ? `ย้าย "${nd.label.slice(0, 40)}" ไป ${sel.value} แล้ว` : 'กลับไปจัดหมวดตามคำค้นแล้ว');
+  });
+
+  // หน้าต่างจัดการหมวด
+  const dlgCats = $('#dlg-cats'), catsBox = $('#cats-text');
+  function catsPreview() {
+    const c = MM.parseCats(catsBox.value);
+    if (!c.branches.length) { $('#cats-info').textContent = 'ยังไม่มีหมวด — ใส่อย่างน้อย 1 บรรทัดที่ขึ้นต้นด้วย #'; return c; }
+    const m = MM.buildModel(state, c, { catMap: state.catMap });
+    $('#cats-info').textContent = `${c.branches.length} หมวดหลัก · ${c.nSubs} หมวดย่อย · จัดหมวดได้ ${m.total - m.uncat} จาก ${m.total} งาน` + (m.uncat ? ` (ยังไม่เข้าหมวด ${m.uncat})` : '');
+    return c;
+  }
+  $('#open-cats').addEventListener('click', () => { catsBox.value = catsText(); catsPreview(); dlgCats.showModal(); });
+  let cpT = null;
+  catsBox.addEventListener('input', () => { clearTimeout(cpT); cpT = setTimeout(catsPreview, 200); });
+  $('#cats-reset').addEventListener('click', () => { catsBox.value = MM.DEFAULT_CATS; catsPreview(); catsBox.focus(); });
+  $('#cats-save').addEventListener('click', () => {
+    const c = catsPreview();
+    if (!c.branches.length) return;
+    const text = catsBox.value.replace(/\s+$/, '');
+    state.cats = text.trim() === MM.DEFAULT_CATS.trim() ? null : text;
+    saveNow();
+    dlgCats.close();
+    renderView();
+    toast(`บันทึกหมวดแล้ว: ${c.branches.length} หมวดหลัก · ${c.nSubs} หมวดย่อย`);
+  });
+
+  /* =========================================================
+   * 16) เริ่มต้น
    * ========================================================= */
   load();
   render();
+  setTab(location.hash.slice(1) || 'grid', true);
   setSaveStatus('saved');
   requestAnimationFrame(() => scrollToDate(todayISO()));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { autosizeAll(); scrollToDate(todayISO()); });
@@ -1084,5 +1263,5 @@
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(autosizeAll, 150); });
 
   // สำหรับทดสอบ/ดีบัก
-  window.NWL = { daySummary, openItems, state: () => state };
+  window.NWL = { daySummary, openItems, state: () => state, model: () => lastModel };
 })();

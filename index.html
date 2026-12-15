@@ -20,6 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
+<script src="mindmap.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -43,11 +44,17 @@
       <button type="button" id="open-holidays" class="btn">วันหยุด</button>
       <button type="button" id="open-data" class="btn">ข้อมูล</button>
       <button type="button" id="install-app" class="btn primary" hidden>ติดตั้งแอป</button>
+      <!-- แท็บมุมมอง: ตารางงาน / Mind Map / แผนผังงาน -->
+      <div class="tabs" role="tablist" aria-label="มุมมอง">
+        <button type="button" role="tab" class="tab" id="tab-grid" data-tab="grid" aria-selected="true" aria-controls="grid-wrap">ตารางงาน</button>
+        <button type="button" role="tab" class="tab" id="tab-mindmap" data-tab="mindmap" aria-selected="false" aria-controls="view-panel">Mind Map</button>
+        <button type="button" role="tab" class="tab" id="tab-tree" data-tab="tree" aria-selected="false" aria-controls="view-panel">แผนผังงาน</button>
+      </div>
     </div>
   </header>
 
   <!-- แถบสรุปทั้งเดือน -->
-  <section class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2" aria-label="สรุปเดือน">
+  <section class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2" aria-label="สรุปเดือน" id="stats-bar">
     <div class="flex flex-wrap items-center gap-2" id="month-stats"></div>
     <div class="save flex items-center gap-2 text-xs text-muted" id="save-status" data-state="saved" aria-live="polite">
       <span class="save-dot"></span><span id="save-text">บันทึกอัตโนมัติ</span>
@@ -60,11 +67,29 @@
     <button type="button" class="btn sm" id="hint-import">นำเข้าไฟล์ .json</button>
   </div>
 
-  <div class="grid-wrap" id="grid-wrap">
+  <div class="grid-wrap" id="grid-wrap" role="tabpanel" aria-labelledby="tab-grid">
     <table class="tt" id="grid" aria-label="ตารางงานรายวัน"></table>
   </div>
 
-  <p class="text-xs text-muted leading-relaxed">
+  <!-- Mind Map / แผนผังงาน: สร้างจากข้อมูลในตารางทุกครั้งที่เปิด จึงอัปเดตตามงานที่เพิ่มเสมอ -->
+  <section class="view-panel" id="view-panel" role="tabpanel" hidden>
+    <div class="view-bar">
+      <label for="vw-scope" class="sr-only">ช่วงเวลา</label>
+      <select id="vw-scope" class="field">
+        <option value="all">ทุกเดือน</option>
+        <option value="month" id="vw-scope-month">เฉพาะเดือนที่เลือก</option>
+      </select>
+      <div class="flex flex-wrap items-center gap-2" id="vw-stats"></div>
+      <span class="flex-1"></span>
+      <label for="vw-q" class="sr-only">ค้นหางาน</label>
+      <input type="search" id="vw-q" class="field vw-q" placeholder="ค้นหางาน" autocomplete="off">
+      <button type="button" class="btn" id="open-cats">จัดการหมวด</button>
+    </div>
+    <div class="mm-wrap" id="mm-wrap"><div class="mm" id="mm"></div></div>
+    <div class="tr-wrap" id="tr-wrap"></div>
+  </section>
+
+  <p class="text-xs text-muted leading-relaxed" id="grid-help">
     เลือก "การมาทำงาน" (ออฟฟิศ / WFA / ลา) ที่แถวบนสุดของแต่ละวัน และเลือก "สถานะงาน" (✓ ◐ ✗ ⊘) แยกในแต่ละ Task ·
     งาน ◐ หรือ ✗ กด "↪ ทำต่อ" เพื่อยกไปวันทำงานถัดไป · ยกผิดวัน: ชี้ที่ช่องปลายทางแล้วกด "ย้ายวัน" หรือ "× ลบ" (หรือ "เลิกยก" ที่ช่องต้นทาง) ·
     งานมอบหมายพิมพ์ในแถว Remark แล้วกด Enter, กด "→ ลง Task" เพื่อส่งเข้าช่อง Task ·
@@ -133,6 +158,30 @@
       </div>
     </div>
     <p class="text-sm" id="data-msg" aria-live="polite"></p>
+  </div>
+</dialog>
+
+<!-- หน้าต่างจัดการหมวด (ใช้จัดหมวดใน Mind Map / แผนผังงาน) -->
+<dialog class="panel wide" id="dlg-cats" aria-labelledby="cats-title">
+  <div class="dlg-head">
+    <h2 id="cats-title">จัดการหมวดงาน</h2>
+    <button type="button" class="iconbtn" data-close aria-label="ปิด">×</button>
+  </div>
+  <div class="dlg-body">
+    <p class="dlg-note">
+      บรรทัดที่ขึ้นต้นด้วย <b>#</b> คือหมวดหลัก บรรทัดถัดไปคือหมวดย่อย หลังเครื่องหมาย <b>:</b> ใส่คำค้นคั่นด้วย <b>,</b>
+      (ไม่สนตัวพิมพ์เล็ก-ใหญ่ · ใช้ <b>+</b> เมื่อต้องมีทุกคำ เช่น <span class="mono">study design+animal</span>)
+      · งานจะเข้าหมวดหลักที่มีคำค้นตรงและยาวที่สุด แล้วเข้าหมวดย่อยที่คำค้นตรง (ถ้าไม่ตรงหมวดย่อยใดจะเข้าหมวดย่อยแรก)
+      · บันทึกงานใหม่เมื่อไร Mind Map จะจัดหมวดให้เองทันที
+    </p>
+    <label for="cats-text" class="sr-only">รายการหมวดและคำค้น</label>
+    <textarea id="cats-text" class="cats-text" rows="16" spellcheck="false"></textarea>
+    <p class="text-sm" id="cats-info" aria-live="polite"></p>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn primary" id="cats-save">บันทึกหมวด</button>
+      <button type="button" class="btn" id="cats-reset" data-label="คืนค่าหมวดตั้งต้น">คืนค่าหมวดตั้งต้น</button>
+      <button type="button" class="btn" data-close>ยกเลิก</button>
+    </div>
   </div>
 </dialog>
 
