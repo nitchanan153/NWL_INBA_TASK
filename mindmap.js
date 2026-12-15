@@ -40,8 +40,8 @@
   const isWordChar = c => !!c && /[a-z0-9]/.test(c);
 
   /* ---------- อ่านรายการหมวด ----------
-   * # หมวดหลัก: คำค้น, คำค้น          (คำค้นของหมวดหลักไม่บังคับ)
-   * หมวดย่อย: คำค้น, คำ1+คำ2          (+ = ต้องมีทุกคำ)
+   * # หมวดหลัก | คำค้น, คำค้น         (คำค้นของหมวดหลักไม่บังคับ)
+   * หมวดย่อย | คำค้น, คำ1+คำ2         (+ = ต้องมีทุกคำ · ใช้ : แทน | ได้ถ้าชื่อหมวดไม่มี :)
    * บรรทัดว่าง และบรรทัดที่ขึ้นต้นด้วย // ข้ามไป
    */
   function parseKws(s) {
@@ -59,7 +59,9 @@
       if (!line || line.startsWith('//')) return;
       const isBranch = line.startsWith('#');
       const body = isBranch ? line.replace(/^#+\s*/, '') : line.replace(/^[-•*]\s*/, '');
-      const i = body.indexOf(':');
+      // ตัวคั่นชื่อกับคำค้น: ใช้ | ก่อน (ชื่อหมวดจึงมี : ได้) ถ้าไม่มี | จึงใช้ : ตัวแรก
+      const bar = body.indexOf('|');
+      const i = bar >= 0 ? bar : body.indexOf(':');
       let name = (i >= 0 ? body.slice(0, i) : body).trim();
       const kws = parseKws(i >= 0 ? body.slice(i + 1) : '');
       if (!name) return;
@@ -215,6 +217,8 @@
 
   /* ---------- Mind Map ---------- */
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  // ข้อความในวงเล็บไม่ตัดบรรทัดกลางคำ เช่น "INBA-11 (ร่วมกับ สวทช.และ CU)"
+  const keepParens = s => esc(s).replace(/\([^)]*\)/g, m => `<span class="nw">${m}</span>`);
   function layoutMode(width) { return width >= 1120 ? 'two' : (width >= 660 ? 'one' : 'stack'); }
 
   function renderMindMap(el, model, opts = {}) {
@@ -229,7 +233,7 @@
       const subs = b.subs.map((s, si) => `<button type="button" class="mm-sub" data-b="${bi}" data-s="${si}" title="ดูรายการงานในหมวด ${esc(s.name)}">
           <span class="mm-sn">${esc(s.name)}</span><b>${s.nodes.length}</b></button>`).join('');
       const node = `<button type="button" class="mm-br${b.uncat ? ' uncat' : ''}" data-b="${bi}" title="ดูรายการงานในหมวด ${esc(b.name)}">
-          <span class="mm-bn">${esc(b.name)}</span>
+          <span class="mm-bn">${keepParens(b.name)}</span>
           <span class="mm-bs">${b.n} งาน · เสร็จ ${pct(b.done, b.n)}%</span>
           <span class="mm-bar" aria-hidden="true"><i style="width:${pct(b.done, b.n)}%"></i></span></button>`;
       return `<div class="mm-blk ${side}" style="--c:${b.color}">${side === 'L' ? `<div class="mm-subs">${subs}</div>${node}` : `${node}<div class="mm-subs">${subs}</div>`}</div>`;

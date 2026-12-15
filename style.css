@@ -418,6 +418,7 @@ dialog.drawer[open] { display: flex; flex-direction: column; }
 .mm-br:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -10px var(--c); }
 .mm-br.uncat { background: var(--sheet); color: var(--ink); border: 1.5px dashed var(--c); box-shadow: none; }
 .mm-bn { font: 600 15px/1.3 var(--font-display); text-wrap: balance; }
+.mm-bn .nw { white-space: nowrap; }
 .mm-bs { font: 400 12px/1.3 var(--font-body); opacity: .9; }
 .mm-bar { width: 70%; height: 4px; margin-top: 3px; border-radius: 99px; background: rgba(255, 255, 255, .3); overflow: hidden; }
 .mm-bar i { display: block; height: 100%; background: #fff; border-radius: 99px; }
