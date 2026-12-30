@@ -470,6 +470,7 @@ dialog.drawer[open] { display: flex; flex-direction: column; }
 .mm-br:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -10px var(--c); }
 .mm-br.uncat { background: var(--sheet); color: var(--ink); border: 1.5px dashed var(--c); box-shadow: none; }
 .mm-bn { font: 600 15px/1.3 var(--font-display); text-wrap: balance; }
+.mm-bn .nw { white-space: nowrap; }
 .mm-bs { font: 400 12px/1.3 var(--font-body); opacity: .9; }
 .mm-bar { width: 70%; height: 4px; margin-top: 3px; border-radius: 99px; background: rgba(255, 255, 255, .3); overflow: hidden; }
 .mm-bar i { display: block; height: 100%; background: #fff; border-radius: 99px; }
@@ -543,6 +544,145 @@ dialog.panel.wide { width: min(780px, calc(100vw - 32px)); }
   .tr-item { grid-template-columns: minmax(0, 1fr); }
   .tr-item .chip.st { justify-self: start; }
   .tr-tags { justify-content: flex-start; }
+}
+/* แถบเลือกวัน (แสดงเฉพาะมือถือ) */
+.day-strip[hidden] { display: none !important; }
+.day-strip {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 4px;
+  margin-inline: -4px; padding: 6px 4px;
+  padding-top: max(6px, env(safe-area-inset-top, 0px));
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rule);
+}
+.ds-arrow { flex: none; width: 34px; height: 52px; border-radius: 10px; font-size: 22px; }
+.ds-list {
+  flex: 1 1 auto; min-width: 0; display: flex; gap: 4px;
+  overflow-x: auto; scroll-behavior: smooth; scrollbar-width: none;
+  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+}
+.ds-list::-webkit-scrollbar { display: none; }
+.ds-day {
+  flex: none; width: 46px; height: 52px; scroll-snap-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); color: var(--ink);
+}
+.ds-dow { font: 500 11px/1.1 var(--font-body); color: var(--muted); }
+.ds-num { font: 600 17px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.ds-dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.ds-dot[data-k] { background: var(--k); }
+.ds-day.is-today { border-color: var(--accent); }
+.ds-day.is-today .ds-dow { color: var(--accent); }
+.ds-day[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--sheet); }
+.ds-day[aria-pressed="true"] .ds-dow { color: inherit; opacity: .85; }
+.ds-day[aria-pressed="true"] .ds-dot[data-k] { background: var(--sheet); }
+
+/* ---------- มือถือ: ดูทีละวันแบบการ์ด + เลื่อนทั้งหน้าแนวตั้ง ---------- */
+@media (max-width: 640px) {
+  html, body { height: auto; }
+  body { font-size: 15px; -webkit-text-size-adjust: 100%; }
+  #app {
+    height: auto; min-height: 100%; gap: 10px;
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-top: max(12px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(28px, env(safe-area-inset-bottom, 0px));
+  }
+
+  /* หัวเว็บกระชับ: ปุ่มแถวเดียว เลื่อนแนวนอนได้ */
+  #app > header { gap: 8px; }
+  #app > header > :first-child { width: 100%; }
+  #app > header .eyebrow { display: none; }
+  .month-title { font-size: 23px; }
+  #app > header > :last-child { width: 100%; gap: 8px; }
+  #month-pick { display: none; }
+  #app > header .btn { padding: 8px 11px; font-size: 13.5px; }
+  .deco-on #app > header { padding-top: 10px; }
+
+  /* สรุปเดือน: แถวเดียว ปัดดูต่อได้ */
+  #stats-bar { gap: 6px; }
+  #month-stats {
+    flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: 2px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  #month-stats::-webkit-scrollbar { display: none; }
+  #month-stats > * { flex: none; }
+  .stat-sep { display: none; }
+
+  /* ตาราง → การ์ดของวันที่เลือก */
+  .grid-wrap {
+    flex: none; min-height: 0; overflow: visible;
+    background: transparent; border: 0; border-radius: 0;
+  }
+  table.tt {
+    display: flex; flex-direction: column; width: 100%;
+    background: var(--sheet); border: 1px solid var(--rule); border-radius: 16px;
+    overflow: hidden; overflow: clip;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px -10px rgba(0, 0, 0, .18);
+  }
+  .tt thead, .tt tbody, .tt tr { display: contents; }
+  .tt th, .tt td { display: none; }
+  .tt .m-on:not(.m-hide) {
+    display: block; position: static; width: auto; min-width: 0; max-width: none;
+    border-right: 0; border-bottom: 1px solid var(--rule); box-shadow: none;
+  }
+  .tt .wk, .tt th.day.today.wk { box-shadow: none; }
+
+  /* หัวการ์ด: วันที่ตัวใหญ่ */
+  .tt th.day.m-on { padding: 14px 16px 12px; background: var(--sheet-2); }
+  .tt th.day.m-on.today { background: var(--accent-soft); box-shadow: inset 0 3px 0 var(--accent); }
+  .day .dow { font-size: 13.5px; gap: 7px; flex-wrap: wrap; }
+  .day .dnum { font-size: 26px; margin-top: 3px; }
+  .day .dnum span { font-size: 15px; margin-left: 4px; }
+  .day .diso { display: none; }
+  .att-tag.half .lbl { display: inline; }
+  .today-tag, .att-tag { font-size: 12px; padding: 1px 8px; }
+
+  /* ป้ายหัวข้อของแต่ละช่อง */
+  .tt td.m-on[data-label]::before {
+    content: attr(data-label); display: block; padding: 12px 16px 0;
+    font: 600 12.5px/1.2 var(--font-body); letter-spacing: .02em; color: var(--muted);
+  }
+  .sec-label { font: 600 12.5px/1.2 var(--font-body); letter-spacing: .02em; text-transform: none; }
+  /* Task: ป้าย "Task N" กับสถานะอยู่แถวเดียวกัน ประหยัดที่ */
+  .tt td.task.m-on:not(.m-hide) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; padding: 10px 14px 14px; }
+  .tt td.task.m-on[data-label]::before { padding: 0 2px; }
+  .tt td.task.m-on > .cell-in { display: contents; }
+  .tt td.task.m-on .sel { grid-column: 2; justify-self: end; align-self: center; }
+  .tt td.task.m-on .note-wrap, .tt td.task.m-on .links { grid-column: 1 / -1; margin-top: 8px; }
+  .tt td.task.m-on .links:empty { display: none; }
+  /* สรุปวันนี้: ป้ายกับแถบอยู่แถวเดียว */
+  .tt td.sum.m-on { display: flex; align-items: center; }
+  .tt td.sum.m-on[data-label]::before { padding: 0 0 0 16px; flex: none; }
+  .tt td.sum.m-on .sum-in { flex: 1; min-width: 0; }
+  .tt td.today { background: var(--sheet); --cell-bg: var(--sheet); }
+  .cell-in { gap: 8px; padding: 8px 14px 14px; }
+  tr.attend-row .cell-in { padding: 8px 14px 14px; }
+  .tt tr.attend-row > td.m-on { border-bottom-color: var(--week-line); }
+
+  /* ช่องพิมพ์: ตัวใหญ่ขึ้นอ่านง่าย และ ≥16px กัน iPhone ซูมเองตอนแตะ */
+  textarea.note { font-size: 16px; line-height: 1.6; padding: 8px 10px; border-color: var(--rule); background: var(--sheet); }
+  textarea.note.remark { font-size: 16px; }
+  textarea.note::placeholder { color: var(--faint); }
+  .note-wrap:has(> textarea.clipped:not(:focus))::after { content: "แตะเพื่ออ่านต่อ"; }
+  .sel select { font-size: 16px; padding: 7px 32px 7px 12px; }
+  .sel::after { right: 13px; }
+  .as-text { font-size: 16px; }
+  .as-add { font-size: 16px; padding: 9px 10px; }
+  .as-check { width: 20px; height: 20px; margin-top: 7px; }
+  li.as { grid-template-columns: 24px minmax(0, 1fr); }
+  .att-in, .field, .move-date, .as-due { font-size: 16px; }
+  .att-out-time .att-in { width: 6.6em; }
+  .lk { font-size: 13px; padding: 5px 8px; }
+
+  /* Remark และแถวสรุปท้ายการ์ด */
+  .tt tr.remark-row td.m-on { background: var(--remark-bg); --cell-bg: var(--remark-bg); }
+  .tt tr.sum-row > td.m-on { position: static; border-bottom: 0; border-top: 0; background: var(--sheet-2); }
+  .sum-in { padding: 12px 16px; flex-wrap: wrap; }
+
+  /* มุมมอง Mind Map / แผนผังงาน ให้เลื่อนทั้งหน้าเช่นกัน */
+  .view-panel { flex: none; min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }

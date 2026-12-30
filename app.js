@@ -582,7 +582,7 @@
       const skip = c.skippedBefore.length
         ? `<div class="skip" title="${esc(c.skippedBefore.map(s => `${s.iso} ${s.name}`).join(', '))}">ข้าม ${c.skippedBefore.map(s => `${s.d} ${TH_MON_S[m - 1]} ${esc(s.name)}`).join(', ')}</div>`
         : '';
-      html += `<th scope="col" class="day ${colCls[i]}" data-date="${c.iso}">
+      html += `<th scope="col" class="day ${colCls[i]}" data-date="${c.iso}" data-c="${i}">
         <div class="dow">${TH_DOW[c.w]}${isToday ? '<span class="today-tag">วันนี้</span>' : ''}${attendTagHTML(c.iso)}</div>
         <div class="dnum">${c.d}<span>${TH_MON_S[m - 1]}</span></div>
         <div class="diso">${c.iso}</div>${skip}</th>`;
@@ -592,7 +592,7 @@
     // แถวการมาทำงาน (1 ค่าต่อวัน) — แยกจากสถานะงานของแต่ละ Task
     html += '<tr class="attend-row"><th scope="row" class="rowlab">การมาทำงาน<small>ทั้งวัน หรือ เช้า / บ่าย</small></th>';
     cols.forEach((c, i) => {
-      html += `<td class="cell ${colCls[i]}"><div class="cell-in">${attendCellHTML(c.iso)}</div></td>`;
+      html += `<td class="cell ${colCls[i]}" data-c="${i}" data-label="การมาทำงาน"><div class="cell-in">${attendCellHTML(c.iso)}</div></td>`;
     });
     html += '</tr>';
 
@@ -600,7 +600,7 @@
       html += `<tr class="task-row"><th scope="row" class="rowlab">Task ${r + 1}</th>`;
       cols.forEach((c, i) => {
         const s = state.days[c.iso]?.tasks[r]?.s || '';
-        html += `<td class="cell ${colCls[i]}"><div class="cell-in">
+        html += `<td class="cell task ${colCls[i]}" data-c="${i}" data-r="${r}" data-label="Task ${r + 1}"><div class="cell-in">
           <span class="sel" data-k="${KEY_OF[s] || 'none'}"><select class="status" id="s-${c.iso}-${r}" data-date="${c.iso}" data-row="${r}" aria-label="สถานะงาน Task ${r + 1} วันที่ ${c.iso}">${statusOptions(s)}</select></span>
           <div class="note-wrap"><textarea class="note" id="t-${c.iso}-${r}" data-date="${c.iso}" data-row="${r}" rows="2" placeholder="+ พิมพ์งาน" aria-label="Task ${r + 1} วันที่ ${c.iso}"></textarea></div>
           <div class="links" id="lk-${c.iso}-${r}">${linkHTML(c.iso, r)}</div>
@@ -612,7 +612,7 @@
     html += '<tr class="remark-row"><th scope="row" class="rowlab">Remark/ Assignment<small>งานมอบหมาย (ติ๊กได้) และโน้ตประจำวัน</small></th>';
     cols.forEach((c, i) => {
       const as = state.days[c.iso]?.assigns || [];
-      html += `<td class="cell ${colCls[i]}"><div class="cell-in">
+      html += `<td class="cell remark ${colCls[i]}" data-c="${i}"><div class="cell-in">
         <div class="sec-label" id="ac-count-${c.iso}">งานมอบหมาย ${assignCount(c.iso)}</div>
         ${as.length ? `<ul class="assigns">${as.map(a => assignHTML(c.iso, a)).join('')}</ul>` : ''}
         <input type="text" class="as-add" id="aa-${c.iso}" data-date="${c.iso}" placeholder="+ เพิ่มงานมอบหมาย แล้วกด Enter" aria-label="เพิ่มงานมอบหมาย วันที่ ${c.iso}">
@@ -621,7 +621,7 @@
       </div></td>`;
     });
     html += '</tr><tr class="sum-row"><th scope="row" class="rowlab">สรุปวันนี้</th>';
-    cols.forEach((c, i) => { html += `<td class="sum ${colCls[i]}" data-date="${c.iso}">${sumHTML(c.iso)}</td>`; });
+    cols.forEach((c, i) => { html += `<td class="sum ${colCls[i]}" data-date="${c.iso}" data-c="${i}" data-label="สรุปวันนี้">${sumHTML(c.iso)}</td>`; });
     html += '</tr></tbody>';
 
     grid.innerHTML = html;
@@ -638,6 +638,7 @@
     });
 
     renderStats(res.skippedInMonth);
+    applyMobileDay();
     autosizeAll();
     updateBadge();
     updateEmptyHint();
@@ -648,9 +649,10 @@
 
   // วาดใหม่ทั้งเดือน โดยคงตำแหน่งเลื่อนและโฟกัสไว้
   function refresh(focusId) {
-    const sl = wrap.scrollLeft, st = wrap.scrollTop;
+    const sl = wrap.scrollLeft, st = wrap.scrollTop, py = window.scrollY;
     render();
     wrap.scrollLeft = sl; wrap.scrollTop = st;
+    if (isMobile()) window.scrollTo(0, py);
     if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
     if ($('#dlg-backlog').open) renderBacklog();
   }
@@ -709,6 +711,7 @@
    * 8) ช่องข้อความขยายตามเนื้อหา
    * ========================================================= */
   function maxFor(el) {
+    if (isMobile()) return el.classList.contains('as-text') ? 320 : 900;   // มือถือ: เลื่อนทั้งหน้า แสดงข้อความเต็ม
     if (el === document.activeElement) return Math.max(260, Math.round(window.innerHeight * 0.6));
     if (el.classList.contains('as-text')) return 110;
     return el.dataset.field === 'remark' ? 180 : 132;
@@ -720,7 +723,7 @@
     el.classList.toggle('clipped', h > max);
   }
   function autosizeAll() {
-    const els = [...grid.querySelectorAll('textarea')];
+    const els = [...grid.querySelectorAll(isMobile() ? 'td.m-on textarea' : 'textarea')];
     els.forEach(el => { el.style.height = 'auto'; });
     const hs = els.map(el => el.scrollHeight + 2);
     els.forEach((el, i) => {
@@ -733,7 +736,7 @@
   /* =========================================================
    * 9) Event ในตาราง
    * ========================================================= */
-  function afterChange(iso) { updateSummary(iso); renderStats(); updateBadge(); updateEmptyHint(); save(); }
+  function afterChange(iso) { updateSummary(iso); renderStats(); updateBadge(); updateEmptyHint(); updateStripDot(iso); save(); }
   // วาดช่องการมาทำงานและป้ายหัววันที่ใหม่ (เปลี่ยนระหว่างทั้งวัน / เช้า-บ่าย หรือมี/ไม่มีเวลานอกสถานที่)
   function updateAttend(iso, focusId) {
     const box = document.getElementById(`ab-${iso}`);
@@ -797,6 +800,7 @@
   grid.addEventListener('input', e => {
     const el = e.target;
     if (el.classList.contains('att-in')) { setOut(el); return; }
+    if (isMobile() && el.matches('textarea.note:not(.remark)')) markEmptySlots();
     if (el.matches('textarea.note')) {
       const iso = el.dataset.date, day = ensureDay(iso);
       if (el.dataset.field === 'remark') day.remark = el.value;
@@ -913,6 +917,11 @@
    * 10) เปลี่ยนเดือน / ไปวันที่ที่ต้องการ
    * ========================================================= */
   function scrollToDate(iso, center) {
+    if (isMobile()) {                                   // มือถือ: เปิดวันนั้นแทนการเลื่อนตาราง
+      if (!cols.some(c => c.iso === iso)) return false;
+      setMobileDay(iso, false);
+      return true;
+    }
     const th = grid.querySelector(`th.day[data-date="${iso}"]`);
     if (!th) { if (!center) wrap.scrollLeft = 0; return false; }
     const corner = grid.querySelector('th.corner').offsetWidth;
@@ -938,11 +947,14 @@
     else el = document.getElementById(`t-${iso}-0`);
     const td = el && el.closest('td');
     if (!td) return;
-    const headH = grid.tHead ? grid.tHead.offsetHeight : 0;
-    wrap.scrollTop = Math.max(0, td.offsetTop - headH - 12);
+    if (isMobile()) td.scrollIntoView({ block: 'center' });
+    else {
+      const headH = grid.tHead ? grid.tHead.offsetHeight : 0;
+      wrap.scrollTop = Math.max(0, td.offsetTop - headH - 12);
+    }
     td.classList.remove('flash'); void td.offsetWidth; td.classList.add('flash');
     setTimeout(() => td.classList.remove('flash'), 2000);
-    el.focus({ preventScroll: true });
+    if (!isMobile()) el.focus({ preventScroll: true });   // มือถือ: ไม่เด้งคีย์บอร์ดขึ้นเอง
   }
   $('#prev-month').addEventListener('click', () => goMonth(view.y, view.m - 1));
   $('#next-month').addEventListener('click', () => goMonth(view.y, view.m + 1));
@@ -950,7 +962,7 @@
     const v = e.target.value;
     if (/^\d{4}-\d{2}$/.test(v)) { const [y, m] = v.split('-').map(Number); goMonth(y, m); }
   });
-  $('#go-today').addEventListener('click', () => { const t = new Date(); goMonth(t.getFullYear(), t.getMonth() + 1); });
+  $('#go-today').addEventListener('click', () => { const t = new Date(); mDay = null; goMonth(t.getFullYear(), t.getMonth() + 1); });
 
   /* =========================================================
    * 11) แผงงานค้าง: Task ◐/✗ ที่ยังไม่ได้ยกต่อ + งานมอบหมายที่ยังไม่ติ๊ก (ถึงวันนี้)
@@ -1220,6 +1232,7 @@
     });
     const isGrid = t === 'grid';
     wrap.hidden = !isGrid;
+    $('#day-strip').hidden = !isGrid || !matchMedia('(max-width: 640px)').matches;
     $('#month-stats').hidden = !isGrid;
     panel.hidden = isGrid;
     panel.setAttribute('aria-labelledby', `tab-${t}`);
@@ -1359,6 +1372,101 @@
     renderView();
     toast(`บันทึกหมวดแล้ว: ${c.branches.length} หมวดหลัก · ${c.nSubs} หมวดย่อย`);
   });
+
+  /* =========================================================
+   * 15.5) มือถือ: ดูทีละวัน (แบบหน้าแพลนเนอร์)
+   *       ใช้ช่องกรอกชุดเดิมของตาราง แค่แสดงเฉพาะวันที่เลือก เรียงลงแนวตั้ง
+   *       เลือกวันจากแถบด้านบน หรือปัดซ้าย/ขวา · ช่อง Task ว่างแสดงแค่ช่องแรกไว้เพิ่มงาน
+   * ========================================================= */
+  const MQ = matchMedia('(max-width: 640px)');
+  const isMobile = () => MQ.matches;
+  let mDay = null;
+  const strip = $('#day-strip'), stripList = $('#ds-list');
+  const TH_DOW_S = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+
+  function applyMobileDay() {
+    strip.hidden = !isMobile() || !cols.length || tab !== 'grid';
+    if (!isMobile() || !cols.length) return;
+    if (!mDay || !cols.some(c => c.iso === mDay)) {
+      const today = todayISO();
+      mDay = cols.some(c => c.iso === today) ? today : cols[cols[0].iso > today ? 0 : cols.length - 1].iso;
+    }
+    const idx = String(cols.findIndex(c => c.iso === mDay));
+    grid.querySelectorAll('[data-c]').forEach(el => el.classList.toggle('m-on', el.dataset.c === idx));
+    markEmptySlots();
+    renderStrip();
+  }
+  // ช่อง Task ที่ว่างทั้งหมด → แสดงเฉพาะช่องว่างช่องแรก (ไว้พิมพ์งานเพิ่ม)
+  function markEmptySlots() {
+    let shown = false;
+    grid.querySelectorAll('td.task.m-on').forEach(td => {
+      const iso = mDay, r = +td.dataset.r, t = state.days[iso]?.tasks[r];
+      const ta = td.querySelector('textarea.note');
+      const empty = !(t && (t.s || t.t.trim() || t.from)) && !(ta && ta.value.trim()) && ta !== document.activeElement;
+      td.classList.toggle('m-hide', empty && shown);
+      if (empty) shown = true;
+    });
+  }
+  function renderStrip() {
+    const today = todayISO();
+    stripList.innerHTML = cols.map(c => {
+      const d = state.days[c.iso];
+      const a = ATTEND_OF[d?.attend];
+      const n = d ? d.tasks.filter(t => t.t.trim()).length : 0;
+      const done = d ? d.tasks.filter(t => t.t.trim() && t.s === '✓').length : 0;
+      return `<button type="button" class="ds-day${c.iso === today ? ' is-today' : ''}" data-iso="${c.iso}" aria-pressed="${c.iso === mDay}"
+        aria-label="${TH_DOW[c.w]} ${c.d} ${TH_MON_S[view.m - 1]}${n ? ` · ${done}/${n} งานเสร็จ` : ''}">
+        <span class="ds-dow">${TH_DOW_S[c.w]}</span><span class="ds-num">${c.d}</span>
+        <span class="ds-dot"${a ? ` data-k="${a.k}"` : ''}></span></button>`;
+    }).join('');
+    const on = stripList.querySelector('[aria-pressed="true"]');
+    if (on) stripList.scrollLeft = on.offsetLeft - (stripList.clientWidth - on.offsetWidth) / 2;
+  }
+  // อัปเดตจุดสีการมาทำงานบนแถบเลือกวัน
+  function updateStripDot(iso) {
+    if (strip.hidden) return;
+    const dot = stripList.querySelector(`.ds-day[data-iso="${iso}"] .ds-dot`);
+    const a = ATTEND_OF[state.days[iso]?.attend];
+    if (dot) { if (a) dot.dataset.k = a.k; else delete dot.dataset.k; }
+  }
+  function setMobileDay(iso, scroll = true) {
+    mDay = iso;
+    applyMobileDay();
+    grid.querySelectorAll('td.m-on textarea').forEach(autosize);
+    if (scroll) {
+      const th = grid.querySelector('th.day.m-on');
+      if (th) {
+        const top = th.getBoundingClientRect().top + window.scrollY - strip.offsetHeight - 10;
+        if (window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' });
+      }
+    }
+  }
+  // วันก่อนหน้า / ถัดไป (ข้ามเดือนได้)
+  function stepDay(d) {
+    const i = cols.findIndex(c => c.iso === mDay) + d;
+    if (i >= 0 && i < cols.length) { setMobileDay(cols[i].iso); return; }
+    goMonth(view.y, view.m + d);
+    if (cols.length) setMobileDay(cols[d > 0 ? 0 : cols.length - 1].iso);
+  }
+  stripList.addEventListener('click', e => { const b = e.target.closest('.ds-day'); if (b) setMobileDay(b.dataset.iso); });
+  $('#ds-prev').addEventListener('click', () => stepDay(-1));
+  $('#ds-next').addEventListener('click', () => stepDay(1));
+  // ปัดซ้าย/ขวาบนการ์ดวันเพื่อเปลี่ยนวัน
+  let sw = null;
+  wrap.addEventListener('touchstart', e => {
+    const t = e.target;
+    if (!isMobile() || e.touches.length !== 1 || t.closest('select, input, .links, .move-box') || t === document.activeElement) { sw = null; return; }
+    sw = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  wrap.addEventListener('touchend', e => {
+    if (!sw || !isMobile()) return;
+    const dx = e.changedTouches[0].clientX - sw.x, dy = e.changedTouches[0].clientY - sw.y;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - sw.t < 700) stepDay(dx < 0 ? 1 : -1);
+    sw = null;
+  }, { passive: true });
+  grid.addEventListener('focusout', () => { if (isMobile()) setTimeout(markEmptySlots, 0); });
+  const onMQ = () => { render(); if (tab === 'grid') scrollToDate(mDay || todayISO()); else strip.hidden = true; };
+  if (MQ.addEventListener) MQ.addEventListener('change', onMQ); else MQ.addListener(onMQ);
 
   /* =========================================================
    * 16) ธีมสีและดอกไม้ตกแต่ง (ค่าอยู่ใน state.prefs → ติดไปกับไฟล์สำรองและการซิงก์)
