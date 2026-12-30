@@ -1,0 +1,12 @@
+{
+  "name": "nwl-task",
+  "private": true,
+  "type": "module",
+  "description": "NWL Task — บันทึกงานรายวัน (ไฟล์เว็บไม่ต้อง build · api/sync.js ใช้ซิงก์ข้อมูลข้ามเครื่อง)",
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  }
+}

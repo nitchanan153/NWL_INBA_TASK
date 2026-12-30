@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="boot.js"></script>
 <title>NWL Task · บันทึกงานรายวัน</title>
 <meta name="description" content="บันทึกงานรายวัน: สถานะงาน การมาทำงาน งานมอบหมาย และงานค้าง">
 <meta name="robots" content="noindex, nofollow">
@@ -20,6 +21,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
 <script src="mindmap.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -42,6 +44,7 @@
       <button type="button" id="go-today" class="btn">วันนี้</button>
       <button type="button" id="open-backlog" class="btn">งานค้าง <span class="badge" id="backlog-badge">0</span></button>
       <button type="button" id="open-holidays" class="btn">วันหยุด</button>
+      <button type="button" id="open-theme" class="btn">ธีม</button>
       <button type="button" id="open-data" class="btn">ข้อมูล</button>
       <button type="button" id="install-app" class="btn primary" hidden>ติดตั้งแอป</button>
       <!-- แท็บมุมมอง: ตารางงาน / Mind Map / แผนผังงาน -->
@@ -58,6 +61,7 @@
     <div class="flex flex-wrap items-center gap-2" id="month-stats"></div>
     <div class="save flex items-center gap-2 text-xs text-muted" id="save-status" data-state="saved" aria-live="polite">
       <span class="save-dot"></span><span id="save-text">บันทึกอัตโนมัติ</span>
+      <button type="button" class="sync-pill" id="sync-pill" data-state="off">☁ ซิงก์ข้ามเครื่อง</button>
     </div>
   </section>
 
@@ -136,7 +140,28 @@
     <button type="button" class="iconbtn" data-close aria-label="ปิด">×</button>
   </div>
   <div class="dlg-body">
-    <p class="dlg-note">ข้อมูลทั้งหมดเก็บใน LocalStorage ของเบราว์เซอร์นี้เท่านั้น ไม่ได้อยู่บนเซิร์ฟเวอร์ ถ้าล้างประวัติเบราว์เซอร์หรือเปิดจากเครื่องอื่น ข้อมูลจะไม่ตามไป ควรสำรองเป็นไฟล์ .json เป็นระยะ</p>
+    <p class="dlg-note">ข้อมูลเก็บใน LocalStorage ของเบราว์เซอร์นี้ ถ้าเปิด "ซิงก์ข้ามเครื่อง" จะมีสำเนาเก็บใน Vercel Blob แบบส่วนตัวด้วย และทุกเครื่องที่ใส่รหัสเดียวกันจะเห็นข้อมูลชุดเดียวกัน · ควรสำรองเป็นไฟล์ .json เป็นระยะ</p>
+    <div class="group" id="sync-group">
+      <h3>ซิงก์ข้ามเครื่อง</h3>
+      <div id="sync-off">
+        <p>ใส่รหัสซิงก์เดียวกันในทุกเครื่อง (คอม มือถือ แท็บเล็ต) แล้วข้อมูลงาน หมวด Mind Map และธีมจะตรงกันหมด · ครั้งแรกที่ตั้งรหัส ข้อมูลในเครื่องนั้นจะถูกส่งขึ้นคลาวด์</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="sync-key" class="sr-only">รหัสซิงก์</label>
+          <input type="password" id="sync-key" class="field sync-key" minlength="8" maxlength="128" autocomplete="current-password" placeholder="รหัสซิงก์ (อย่างน้อย 8 ตัว แนะนำ 12 ตัวขึ้นไป)">
+          <button type="button" class="btn primary" id="sync-connect">เชื่อมต่อ</button>
+          <button type="button" class="btn" id="sync-claim" hidden>ตั้งรหัสนี้และอัปโหลด</button>
+        </div>
+      </div>
+      <div id="sync-on" hidden>
+        <p>สถานะ: <span id="sync-info"></span></p>
+        <p>แก้ไขแล้วจะซิงก์ให้เองภายในไม่กี่วินาทีหลังหยุดพิมพ์ และทุกครั้งที่กลับมาเปิดแอป</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn" id="sync-now">ซิงก์ตอนนี้</button>
+          <button type="button" class="btn" id="sync-disconnect" data-label="เลิกซิงก์ในเครื่องนี้">เลิกซิงก์ในเครื่องนี้</button>
+        </div>
+      </div>
+      <p class="text-sm" id="sync-msg" aria-live="polite"></p>
+    </div>
     <div class="group">
       <h3>สำรองข้อมูล</h3>
       <div class="flex flex-wrap gap-2">
@@ -152,12 +177,25 @@
     </div>
     <div class="group">
       <h3>ล้างข้อมูล</h3>
-      <p>ลบบันทึกงานทั้งหมดในเบราว์เซอร์นี้ (วันหยุดยังอยู่) ควรสำรองก่อน</p>
+      <p>ลบบันทึกงานทั้งหมดในเบราว์เซอร์นี้ (วันหยุดยังอยู่) ควรสำรองก่อน · ถ้าเปิดซิงก์อยู่ ทุกเครื่องจะถูกล้างด้วย</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn danger" id="clear-all" data-label="ล้างบันทึกงานทั้งหมด">ล้างบันทึกงานทั้งหมด</button>
       </div>
     </div>
     <p class="text-sm" id="data-msg" aria-live="polite"></p>
+  </div>
+</dialog>
+
+<!-- หน้าต่างธีมสีและการตกแต่ง -->
+<dialog class="panel" id="dlg-theme" aria-labelledby="theme-title">
+  <div class="dlg-head">
+    <h2 id="theme-title">ธีมและการตกแต่ง</h2>
+    <button type="button" class="iconbtn" data-close aria-label="ปิด">×</button>
+  </div>
+  <div class="dlg-body">
+    <div class="theme-grid" id="theme-grid" role="radiogroup" aria-label="ธีมสี"></div>
+    <label class="check-row"><input type="checkbox" id="theme-flowers"> แสดงดอกไม้ตกแต่งที่หัวเว็บ</label>
+    <p class="dlg-note">ธีมติดไปกับข้อมูล ถ้าเปิดซิงก์ข้ามเครื่อง ทุกเครื่องจะใช้ธีมเดียวกัน · สีสถานะงานและการมาทำงานยังเหมือนเดิม จะได้อ่านง่าย</p>
   </div>
 </dialog>
 

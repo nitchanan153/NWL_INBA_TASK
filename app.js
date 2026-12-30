@@ -31,6 +31,24 @@
   const ATTEND_OF = Object.fromEntries(ATTENDS.map(a => [a.k, a]));
   const HALF = '__half';                                   // ตัวเลือก "แยกเช้า / บ่าย" ในดร็อปดาวน์
   const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  // ธีมสีพาสเทล 9 ชุด + คลาสสิก — ค่าสีของแต่ละธีมอยู่ใน themes.css
+  const THEMES = [
+    { id: '', name: 'คลาสสิก', colors: ["#2447A6", "#9DB7E8", "#86B79E"] },
+    { id: 'rose', name: 'ชมพูฟ้า', colors: ["#E3969F", "#A0C3D9", "#699091"] },
+    { id: 'sakura', name: 'ซากุระ', colors: ["#EDBFBF", "#F2E8CB", "#B4D9E2"] },
+    { id: 'fuchsia', name: 'บานเย็น', colors: ["#C05191", "#AE78AB", "#E3E6DF"] },
+    { id: 'periwink', name: 'ฟ้าครีม', colors: ["#A0B1D8", "#E6E6DB", "#DC7783"] },
+    { id: 'peach', name: 'ม่วงพีช', colors: ["#BD9DC4", "#DFA4B4", "#E2C3B1"] },
+    { id: 'lemon', name: 'เลมอนหมอก', colors: ["#E8E9C7", "#B2C0C9", "#E08B92"] },
+    { id: 'pop', name: 'ป๊อปสดใส', colors: ["#005FAA", "#D54B8D", "#EDB886"] },
+    { id: 'lavender', name: 'ลาเวนเดอร์', colors: ["#DFE6E9", "#CF82AD", "#7B7FB8"] },
+    { id: 'lime', name: 'มะนาวม่วง', colors: ["#E4E594", "#C3B4D1", "#E190A2"] }
+  ];
+  const THEME_IDS = new Set(THEMES.map(t => t.id));
+  const normPrefs = p => ({
+    palette: p && typeof p.palette === 'string' && THEME_IDS.has(p.palette) ? p.palette : '',
+    flowers: !(p && p.flowers === false)
+  });
   const KEY_OF = Object.fromEntries(STATUSES.map(s => [s.sym, s.k]));
   const OPEN = new Set(['◐', '✗']);   // สถานะที่ถือว่ายังต้องทำต่อ
   const TH_MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
@@ -99,8 +117,9 @@
    *    to     = Task ปลายทางที่ถูกยกไป
    *    cats   = รายการหมวด/คำค้นของ Mind Map (ข้อความ · null = ใช้หมวดตั้งต้น)
    *    catMap = งานที่ผู้ใช้ย้ายหมวดเอง { ข้อความงานต้นทาง (ตัวเล็ก): "หมวดหลัก › หมวดย่อย" }
+   *    prefs  = ธีมสีและการตกแต่ง { palette, flowers } (ติดไปกับไฟล์สำรองและการซิงก์)
    * ========================================================= */
-  let state = { days: {}, holidays: [], cats: null, catMap: {} };
+  let state = { days: {}, holidays: [], cats: null, catMap: {}, prefs: normPrefs(null) };
   let view = (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() + 1 }; })();
   let cols = [];
 
@@ -249,7 +268,7 @@
     if (raw.catMap && typeof raw.catMap === 'object') {
       for (const [k, v] of Object.entries(raw.catMap)) if (typeof v === 'string' && v) catMap[k] = v;
     }
-    return { days, holidays, cats, catMap };
+    return { days, holidays, cats, catMap, prefs: normPrefs(raw.prefs) };
   }
   const ensureDay = iso => (state.days[iso] ||= blankDay());
   const dayHasData = d => !!d && (d.attend !== '' || (isHalf(d) && d.pm !== '') || d.remark !== '' || d.assigns.length > 0 || d.tasks.some(t => t.s !== '' || t.t !== ''));
@@ -262,6 +281,7 @@
     const snap = { app: 'NWL Task', version: DATA_VERSION, savedAt: new Date().toISOString(), days, holidays: state.holidays };
     if (typeof state.cats === 'string') snap.cats = state.cats;
     if (Object.keys(state.catMap).length) snap.catMap = state.catMap;
+    snap.prefs = state.prefs;
     return snap;
   }
 
@@ -272,7 +292,7 @@
       if (!raw) for (const k of OLD_KEYS) { raw = localStorage.getItem(k); if (raw) break; }  // ข้อมูลจากเวอร์ชันก่อน
     } catch (e) { /* storage ถูกบล็อก */ }
     if (raw) { try { state = normState(JSON.parse(raw)); saveNow(); return; } catch (e) { /* ข้อมูลเสีย → เริ่มว่าง */ } }
-    state = { days: {}, holidays: [], cats: null, catMap: {} };   // เปิดครั้งแรก → ตารางว่าง (นำเข้าไฟล์สำรองได้ที่ปุ่ม "ข้อมูล")
+    state = { days: {}, holidays: [], cats: null, catMap: {}, prefs: normPrefs(null) };   // เปิดครั้งแรก → ตารางว่าง (นำเข้าไฟล์สำรองได้ที่ปุ่ม "ข้อมูล")
   }
 
   let saveTimer = null;
@@ -281,6 +301,7 @@
     clearTimeout(saveTimer); saveTimer = null;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); setSaveStatus('saved'); }
     catch (e) { setSaveStatus('error'); }
+    if (typeof onLocalSaved === 'function') onLocalSaved();   // ซิงก์ข้ามเครื่อง (ถ้าเปิดไว้)
   }
   function setSaveStatus(st) {
     const box = $('#save-status'), txt = $('#save-text');
@@ -1091,12 +1112,14 @@
     const rd = new FileReader();
     rd.onload = () => {
       try {
-        const prev = { cats: state.cats, catMap: state.catMap };
-        state = normState(JSON.parse(rd.result));
+        const prev = { cats: state.cats, catMap: state.catMap, prefs: state.prefs };
+        const raw = JSON.parse(rd.result);
+        state = normState(raw);
+        if (!raw.prefs) state.prefs = prev.prefs;   // ไฟล์รุ่นก่อนไม่มีธีม → ใช้ธีมเดิม
         // ไฟล์สำรองรุ่นก่อนไม่มีหมวดของ Mind Map → ใช้หมวดเดิมในเบราว์เซอร์นี้ต่อ
         if (state.cats === null) state.cats = prev.cats;
         if (!Object.keys(state.catMap).length) state.catMap = prev.catMap;
-        saveNow(); render(); scrollToDate(todayISO());
+        saveNow(); applyPrefs(); render(); scrollToDate(todayISO());
         const msg = `นำเข้าแล้ว: ${Object.keys(state.days).length} วันที่มีบันทึก, วันหยุด ${state.holidays.length} วัน`;
         dataMsg(msg); toast(msg);
       } catch (err) { dataMsg('นำเข้าไม่ได้: ไฟล์ต้องเป็น .json ที่สำรองจากแอปนี้'); toast('นำเข้าไม่ได้: ไฟล์ต้องเป็น .json ที่สำรองจากแอปนี้'); }
@@ -1339,12 +1362,299 @@
   });
 
   /* =========================================================
-   * 16) เริ่มต้น
+   * 16) ธีมสีและดอกไม้ตกแต่ง (ค่าอยู่ใน state.prefs → ติดไปกับไฟล์สำรองและการซิงก์)
+   * ========================================================= */
+  const PALETTE_LS = 'nwl-task-palette';          // boot.js อ่านค่านี้ก่อนหน้าเว็บแสดง กันสีกะพริบ
+  function applyPrefs() {
+    const p = state.prefs, root = document.documentElement;
+    if (p.palette) root.dataset.palette = p.palette; else delete root.dataset.palette;
+    try { if (p.palette) localStorage.setItem(PALETTE_LS, p.palette); else localStorage.removeItem(PALETTE_LS); } catch (e) { /* ไม่เป็นไร */ }
+    document.body.classList.toggle('deco-on', p.flowers);
+    const paper = getComputedStyle(root).getPropertyValue('--paper').trim();
+    if (paper) document.querySelectorAll('meta[name="theme-color"]').forEach(m => { if (!m.media || matchMedia(m.media).matches) m.content = paper; });
+    renderThemeGrid();
+  }
+  // ดอกไม้วาดด้วย SVG (สีตามธีม: c1 c2 c3)
+  const petals = (cx, cy, r, n, cls, rot = -Math.PI / 2) => Array.from({ length: n }, (_, i) => {
+    const a = rot + i * 2 * Math.PI / n;
+    return `<circle class="${cls}" cx="${(cx + Math.cos(a) * r * 0.9).toFixed(1)}" cy="${(cy + Math.sin(a) * r * 0.9).toFixed(1)}" r="${(r * 0.6).toFixed(1)}"/>`;
+  }).join('');
+  const flower = (cx, cy, r, cls, mid = 'cw') => petals(cx, cy, r, 5, cls) + `<circle class="${mid}" cx="${cx}" cy="${cy}" r="${(r * 0.42).toFixed(1)}"/>`;
+  const daisy = (cx, cy, r, cls, mid) => Array.from({ length: 9 }, (_, i) =>
+    `<ellipse class="${cls}" cx="${cx}" cy="${(cy - r * 0.6).toFixed(1)}" rx="${(r * 0.2).toFixed(1)}" ry="${(r * 0.5).toFixed(1)}" transform="rotate(${(i * 40).toFixed(0)} ${cx} ${cy})"/>`).join('')
+    + `<circle class="${mid}" cx="${cx}" cy="${cy}" r="${(r * 0.3).toFixed(1)}"/>`;
+  const leaf = (x, y, len, ang, cls = 'c3') => `<ellipse class="${cls}" cx="${x}" cy="${y}" rx="${(len * 0.2).toFixed(1)}" ry="${(len * 0.5).toFixed(1)}" transform="rotate(${ang} ${x} ${y})"/>`;
+  const dot = (x, y, r, cls) => `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`;
+  function injectDeco() {
+    if (document.querySelector('.deco')) return;
+    const corner = `<svg class="deco deco-corner" viewBox="0 0 170 44" aria-hidden="true" focusable="false">
+      ${leaf(18, 28, 22, -55)}${leaf(34, 33, 16, 35)}${flower(28, 18, 10, 'c1')}${dot(6, 10, 2.2, 'c2')}${dot(50, 8, 2, 'c1')}
+      ${leaf(64, 30, 18, -30)}${daisy(76, 20, 13, 'c2', 'c1')}${dot(98, 36, 2.4, 'c2')}
+      ${leaf(118, 30, 20, 40)}${flower(112, 18, 8, 'c3', 'c1')}${flower(140, 24, 11, 'c1')}${leaf(158, 34, 14, 60)}${dot(164, 10, 2, 'c3')}
+    </svg>`;
+    const sprig = `<svg class="deco deco-title" viewBox="0 0 64 32" aria-hidden="true" focusable="false">
+      ${leaf(12, 21, 18, -45)}${flower(22, 14, 8, 'c1')}${leaf(40, 24, 12, 40)}${daisy(46, 15, 9, 'c2', 'c1')}${dot(60, 27, 1.8, 'c3')}
+    </svg>`;
+    document.querySelector('#app > header').insertAdjacentHTML('afterbegin', corner);
+    $('#month-sub').insertAdjacentHTML('afterend', sprig);
+  }
+  const dlgTheme = $('#dlg-theme');
+  function renderThemeGrid() {
+    const box = $('#theme-grid');
+    if (!box) return;
+    box.innerHTML = THEMES.map(t => `<button type="button" class="theme-card" role="radio" aria-checked="${t.id === state.prefs.palette}" data-palette="${t.id}">
+      <span class="theme-dots" aria-hidden="true">${t.colors.map(c => `<i style="background:${c}"></i>`).join('')}</span>
+      <span class="theme-name">${esc(t.name)}</span></button>`).join('');
+    $('#theme-flowers').checked = state.prefs.flowers;
+  }
+  $('#open-theme').addEventListener('click', () => { renderThemeGrid(); dlgTheme.showModal(); });
+  $('#theme-grid').addEventListener('click', e => {
+    const b = e.target.closest('.theme-card');
+    if (!b) return;
+    state.prefs = { ...state.prefs, palette: b.dataset.palette };
+    applyPrefs(); save();
+    const t = THEMES.find(x => x.id === b.dataset.palette);
+    toast(`เปลี่ยนเป็นธีม "${t ? t.name : ''}" แล้ว`);
+  });
+  $('#theme-grid').addEventListener('keydown', e => {
+    if (!/^Arrow(Right|Left|Down|Up)$/.test(e.key)) return;
+    const cards = [...document.querySelectorAll('.theme-card')], i = cards.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const n = cards[(i + (/Right|Down/.test(e.key) ? 1 : cards.length - 1)) % cards.length];
+    n.focus(); n.click();
+  });
+  $('#theme-flowers').addEventListener('change', e => { state.prefs = { ...state.prefs, flowers: e.target.checked }; applyPrefs(); save(); });
+
+  /* =========================================================
+   * 17) ซิงก์ข้ามเครื่อง (api/sync.js + Vercel Blob แบบส่วนตัว)
+   *     - รหัสซิงก์เก็บในเครื่องนี้เท่านั้น · ทุกเครื่องที่ใส่รหัสเดียวกันเห็นข้อมูลชุดเดียวกัน
+   *     - รวมข้อมูลแบบ 3 ทาง ทีละวัน (ฐาน = ข้อมูลที่ซิงก์ครั้งล่าสุด): ฝั่งไหนแก้ก็ใช้ฝั่งนั้น
+   *       ถ้าแก้วันเดียวกันทั้งสองเครื่อง ใช้ของเครื่องนี้ (ยกเว้นตอนเชื่อมครั้งแรก ใช้ของบนคลาวด์)
+   *     - แพ็กเกจ Hobby อัปโหลดได้จำกัดต่อเดือน จึงรวบการแก้ไขแล้วซิงก์ทีเดียว
+   * ========================================================= */
+  const SYNC_LS = 'nwl-task-sync', SYNC_BASE_LS = 'nwl-task-sync-base';
+  const SYNC_URL = '/api/sync';
+  let syncCfg = (() => { try { return JSON.parse(localStorage.getItem(SYNC_LS)) || {}; } catch (e) { return {}; } })();
+  let syncState = syncCfg.key ? 'idle' : 'off', syncBusy = false, syncAgain = false, syncTimer = null, syncApplying = false, lastPull = 0;
+  const saveSyncCfg = () => { try { if (syncCfg.key) localStorage.setItem(SYNC_LS, JSON.stringify(syncCfg)); else localStorage.removeItem(SYNC_LS); } catch (e) { /* storage ถูกบล็อก */ } };
+  const loadBase = () => { try { return JSON.parse(localStorage.getItem(SYNC_BASE_LS)); } catch (e) { return null; } };
+  const saveBase = d => { try { localStorage.setItem(SYNC_BASE_LS, JSON.stringify(d)); } catch (e) { /* เต็ม */ } };
+
+  // JSON ที่เรียงคีย์เสมอ ใช้เทียบว่าข้อมูลเหมือนกันไหม
+  const canon = v => v === undefined ? '∅' : JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x))
+    ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
+  function toPayload(n) {
+    const days = {};
+    Object.keys(n.days).sort().forEach(k => { if (dayHasData(n.days[k])) days[k] = n.days[k]; });
+    return { app: 'NWL Task', version: DATA_VERSION, days, holidays: n.holidays, cats: n.cats, catMap: n.catMap, prefs: n.prefs };
+  }
+  const localPayload = () => toPayload(normState(JSON.parse(JSON.stringify(snapshot()))));
+  function merge3(L, R, B, prefer) {
+    B = B || { days: {} };
+    const pick = (l, r, b) => {
+      const cl = canon(l), cr = canon(r), cb = canon(b);
+      if (cl === cr || cr === cb) return l;         // เหมือนกัน หรือแก้ฝั่งเครื่องนี้ฝั่งเดียว
+      if (cl === cb) return r;                      // แก้ฝั่งคลาวด์ฝั่งเดียว
+      return prefer === 'remote' ? r : l;           // แก้ทั้งสองฝั่ง
+    };
+    const out = { app: 'NWL Task', version: DATA_VERSION, days: {} };
+    new Set([...Object.keys(L.days), ...Object.keys(R.days), ...Object.keys(B.days || {})]).forEach(k => {
+      const v = pick(L.days[k], R.days[k], (B.days || {})[k]);
+      if (v !== undefined) out.days[k] = v;
+    });
+    ['holidays', 'cats', 'catMap', 'prefs'].forEach(f => { out[f] = pick(L[f], R[f], B[f]); });
+    return out;
+  }
+  async function syncApi(op, extra = {}, key = syncCfg.key) {
+    const res = await fetch(SYNC_URL, {
+      method: 'POST', cache: 'no-store',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ op, ...extra })
+    });
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* ไม่ใช่ JSON */ }
+    return { ok: res.ok, status: res.status, body: body || {} };
+  }
+  const isEditing = () => {
+    const a = document.activeElement;
+    return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/checkbox|file|radio/.test(a.type))) && !a.closest('#dlg-data');
+  };
+  function applyMerged(m) {
+    syncApplying = true;
+    const keepTab = tab;
+    state = normState(m);
+    saveNow();
+    syncApplying = false;
+    applyPrefs();
+    refresh();
+    if (keepTab !== 'grid') renderView();
+  }
+  function setSync(st, extra) {
+    syncState = st;
+    const pill = $('#sync-pill'), t = new Date();
+    const at = syncCfg.at ? new Date(syncCfg.at) : null;
+    const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const text = {
+      off: '☁ ซิงก์ข้ามเครื่อง', idle: at ? `☁ ซิงก์แล้ว ${hm(at)}` : '☁ ซิงก์', ok: `☁ ซิงก์แล้ว ${hm(at || t)}`,
+      busy: '☁ กำลังซิงก์…', pending: '☁ รอซิงก์', offline: '☁ ออฟไลน์ · จะซิงก์เมื่อออนไลน์',
+      badkey: '☁ รหัสซิงก์ไม่ถูกต้อง', quota: '☁ ซิงก์เต็มโควตาเดือนนี้', notconf: '☁ เซิร์ฟเวอร์ยังไม่พร้อมซิงก์', error: '☁ ซิงก์ไม่สำเร็จ'
+    }[st] || '☁ ซิงก์';
+    pill.textContent = text;
+    pill.dataset.state = st;
+    pill.title = extra || (st === 'off' ? 'เปิดซิงก์เพื่อให้ทุกเครื่องเห็นข้อมูลชุดเดียวกัน' : 'ดูการตั้งค่าซิงก์');
+    renderSyncPanel(extra);
+  }
+  function syncErrState(r) {
+    if (!r || r.status === 0) return 'offline';
+    if (r.status === 401) return 'badkey';
+    if (r.status === 404 && r.body.error === 'unclaimed') return 'badkey';
+    if (r.status === 429) return 'quota';
+    if (r.status === 503) return 'notconf';
+    return 'error';
+  }
+  function scheduleSync(ms) {
+    if (!syncCfg.key) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => syncNow('timer'), ms);
+  }
+  // ช่วงที่ใช้โควตาไปมากแล้ว ให้รอนานขึ้นก่อนซิงก์ (รวบการแก้ไขให้เป็นครั้งเดียว)
+  const syncDelay = () => (syncCfg.cap && syncCfg.writes > syncCfg.cap * 0.6) ? 90000 : 20000;
+  function onLocalSaved() {
+    if (!syncCfg.key || syncApplying) return;
+    if (syncState !== 'busy') setSync('pending');
+    scheduleSync(syncDelay());
+  }
+  async function syncNow(reason, prefer = 'local') {
+    if (!syncCfg.key) return;
+    if (syncBusy) { syncAgain = true; return; }
+    if (reason !== 'hidden' && reason !== 'connect' && isEditing()) { scheduleSync(5000); return; }   // กำลังพิมพ์ → รอให้พิมพ์เสร็จก่อน
+    if (!navigator.onLine) { setSync('offline'); return; }
+    clearTimeout(syncTimer);
+    syncBusy = true; setSync('busy');
+    let res = null;
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        res = await syncApi('pull');
+        if (!res.ok) throw res;
+        lastPull = Date.now();
+        const remote = res.body.data ? toPayload(normState(res.body.data)) : null;
+        const local = localPayload();
+        const merged = remote ? merge3(local, remote, loadBase(), prefer) : local;
+        if (canon(merged) !== canon(local)) applyMerged(merged);
+        let etag = res.body.etag;
+        if (!remote || canon(merged) !== canon(remote)) {
+          const p = await syncApi('push', { etag, data: merged });
+          if (p.status === 409) continue;            // มีเครื่องอื่นบันทึกแทรก → ดึงมารวมใหม่
+          if (!p.ok) throw p;
+          etag = p.body.etag;
+          syncCfg.writes = p.body.writes; syncCfg.cap = p.body.cap;
+        } else if (res.body.cap) { syncCfg.writes = res.body.writes; syncCfg.cap = res.body.cap; }
+        saveBase(merged);
+        syncCfg.etag = etag; syncCfg.at = Date.now(); saveSyncCfg();
+        setSync('ok');
+        return;
+      }
+      setSync('error', 'มีการบันทึกจากหลายเครื่องพร้อมกัน ลองใหม่อีกครั้ง');
+    } catch (e) {
+      setSync(e instanceof TypeError ? 'offline' : syncErrState(e));
+    } finally {
+      syncBusy = false;
+      if (syncAgain) { syncAgain = false; scheduleSync(1500); }
+    }
+  }
+
+  // หน้าต่าง "ข้อมูล" → ส่วนซิงก์
+  function renderSyncPanel(extra) {
+    const on = !!syncCfg.key;
+    $('#sync-off').hidden = on;
+    $('#sync-on').hidden = !on;
+    if (on) {
+      const at = syncCfg.at ? new Date(syncCfg.at) : null;
+      const quota = syncCfg.cap ? ` · ใช้โควตาเดือนนี้ ${syncCfg.writes || 0}/${syncCfg.cap} ครั้ง` : '';
+      $('#sync-info').textContent = `${$('#sync-pill').textContent.replace('☁ ', '')}${at ? ` (ล่าสุด ${fmtShort(toISO(at.getFullYear(), at.getMonth() + 1, at.getDate()))} ${pad(at.getHours())}:${pad(at.getMinutes())})` : ''}${quota}${extra ? ` — ${extra}` : ''}`;
+    }
+  }
+  const syncMsg = t => { $('#sync-msg').textContent = t; };
+  async function connectSync(claim) {
+    const key = $('#sync-key').value;
+    if (key.length < 8) { syncMsg('รหัสซิงก์ต้องยาวอย่างน้อย 8 ตัวอักษร'); return; }
+    if (!navigator.onLine) { syncMsg('ต้องต่ออินเทอร์เน็ตก่อนจึงจะเชื่อมได้'); return; }
+    syncMsg('กำลังเชื่อมต่อ…');
+    try {
+      const st = await syncApi('status', {}, key);
+      if (st.status === 503) { syncMsg('เซิร์ฟเวอร์ยังไม่ได้เชื่อม Blob store — ต้องเชื่อมใน Vercel ก่อน (ดู README)'); return; }
+      if (!st.ok) { syncMsg('เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
+      if (!st.body.claimed) {
+        if (!claim) {
+          $('#sync-claim').hidden = false;
+          syncMsg('ยังไม่เคยตั้งรหัสซิงก์ — กด "ตั้งรหัสนี้และอัปโหลด" เพื่อใช้รหัสนี้ และส่งข้อมูลในเครื่องนี้ขึ้นคลาวด์');
+          return;
+        }
+        const data = localPayload();
+        const r = await syncApi('claim', { data }, key);
+        if (!r.ok) { syncMsg(r.status === 409 ? 'มีการตั้งรหัสไปแล้ว ลองกด "เชื่อมต่อ" อีกครั้ง' : 'ตั้งรหัสไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
+        if (r.body.existing) {                       // บนคลาวด์มีข้อมูลเดิมอยู่ → รวมกับเครื่องนี้ (วันที่ซ้ำใช้ของบนคลาวด์)
+          syncCfg = { key }; saveSyncCfg();
+          try { localStorage.removeItem(SYNC_BASE_LS); } catch (e) { /* ไม่เป็นไร */ }
+          $('#sync-key').value = ''; $('#sync-claim').hidden = true;
+          await syncNow('connect', 'remote');
+          syncMsg('ตั้งรหัสใหม่แล้ว และรวมข้อมูลเดิมบนคลาวด์กับเครื่องนี้เรียบร้อย');
+          return;
+        }
+        syncCfg = { key, etag: r.body.etag, at: Date.now(), writes: r.body.writes, cap: r.body.cap };
+        saveSyncCfg(); saveBase(data);
+        $('#sync-key').value = ''; $('#sync-claim').hidden = true;
+        syncMsg('ตั้งรหัสซิงก์แล้ว ใช้รหัสเดียวกันนี้ในเครื่องอื่นได้เลย');
+        setSync('ok');
+        return;
+      }
+      const test = await syncApi('pull', {}, key);
+      if (test.status === 401) { syncMsg('รหัสซิงก์ไม่ถูกต้อง'); return; }
+      if (!test.ok) { syncMsg('เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
+      syncCfg = { key };
+      saveSyncCfg();
+      try { localStorage.removeItem(SYNC_BASE_LS); } catch (e) { /* ไม่เป็นไร */ }
+      $('#sync-key').value = ''; $('#sync-claim').hidden = true;
+      await syncNow('connect', 'remote');            // เชื่อมครั้งแรก: วันที่ซ้ำกันใช้ของบนคลาวด์ วันที่มีเฉพาะเครื่องนี้ส่งขึ้นไป
+      syncMsg(syncState === 'ok' ? 'เชื่อมต่อแล้ว ข้อมูลในเครื่องนี้กับคลาวด์รวมกันเรียบร้อย' : 'เชื่อมต่อแล้ว แต่ยังซิงก์ไม่สำเร็จ');
+    } catch (e) {
+      syncMsg('เชื่อมต่อไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่');
+    }
+  }
+  $('#sync-connect').addEventListener('click', () => connectSync(false));
+  $('#sync-claim').addEventListener('click', () => connectSync(true));
+  $('#sync-key').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); connectSync(false); } });
+  $('#sync-now').addEventListener('click', () => { syncMsg(''); syncNow('manual'); });
+  armed($('#sync-disconnect'), () => {
+    syncCfg = {}; saveSyncCfg();
+    try { localStorage.removeItem(SYNC_BASE_LS); } catch (e) { /* ไม่เป็นไร */ }
+    setSync('off'); syncMsg('เลิกซิงก์ในเครื่องนี้แล้ว (ข้อมูลในเครื่องยังอยู่ครบ)');
+  });
+  $('#sync-pill').addEventListener('click', () => {
+    dataMsg(''); syncMsg(''); renderSyncPanel(); dlgData.showModal();
+    requestAnimationFrame(() => $('#sync-group').scrollIntoView({ block: 'start' }));
+  });
+  // ซิงก์เมื่อกลับมาที่แอป / ออนไลน์อีกครั้ง / ก่อนปิดหน้า
+  document.addEventListener('visibilitychange', () => {
+    if (!syncCfg.key) return;
+    if (document.hidden) { if (syncState === 'pending') syncNow('hidden'); }
+    else if (Date.now() - lastPull > 60000) syncNow('focus');
+  });
+  window.addEventListener('online', () => { if (syncCfg.key) syncNow('online'); });
+  window.addEventListener('offline', () => { if (syncCfg.key) setSync('offline'); });
+
+  /* =========================================================
+   * 18) เริ่มต้น
    * ========================================================= */
   load();
+  injectDeco();
+  applyPrefs();
   render();
   setTab(location.hash.slice(1) || 'grid', true);
   setSaveStatus('saved');
+  setSync(syncCfg.key ? 'idle' : 'off');
+  if (syncCfg.key) setTimeout(() => syncNow('start'), 300);
   requestAnimationFrame(() => scrollToDate(todayISO()));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { autosizeAll(); scrollToDate(todayISO()); });
   let rz = null;

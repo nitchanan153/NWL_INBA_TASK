@@ -1,0 +1,28 @@
+/* ธีมสีของ NWL Task (สร้างจาก scripts/gen_themes.py) — ใช้กับ <html data-palette="..."> */
+:root[data-palette="rose"] { --accent: #A76069; --accent-soft: #FBEEF0; --paper: #ECF3F7; --grid-line: #D7E6EF; --today-col: #FDF7F7; --sheet-2: #F6F9FB; --d1: #E3969F; --d2: #A0C3D9; --d3: #699091; }
+@media (prefers-color-scheme: dark) { :root[data-palette="rose"]:not([data-theme="light"]) { --accent: #E3969F; --accent-soft: #41363A; --paper: #181A1C; --grid-line: #252124; --today-col: #2C2A2D; --sheet-2: #1D2124; } }
+:root[data-theme="dark"][data-palette="rose"] { --accent: #E3969F; --accent-soft: #41363A; --paper: #181A1C; --grid-line: #252124; --today-col: #2C2A2D; --sheet-2: #1D2124; }
+:root[data-palette="sakura"] { --accent: #936A6A; --accent-soft: #FCF5F5; --paper: #FCFAF5; --grid-line: #FAF5E9; --today-col: #FEFAFA; --sheet-2: #FEFDFA; --d1: #EDBFBF; --d2: #F2E8CB; --d3: #B4D9E2; }
+@media (prefers-color-scheme: dark) { :root[data-palette="sakura"]:not([data-theme="light"]) { --accent: #EDBFBF; --accent-soft: #433F41; --paper: #181C1E; --grid-line: #262628; --today-col: #2D2F31; --sheet-2: #1E2326; } }
+:root[data-theme="dark"][data-palette="sakura"] { --accent: #EDBFBF; --accent-soft: #433F41; --paper: #181C1E; --grid-line: #262628; --today-col: #2D2F31; --sheet-2: #1E2326; }
+:root[data-palette="fuchsia"] { --accent: #BB4C8C; --accent-soft: #F5E3ED; --paper: #F9FAF9; --grid-line: #F3F5F2; --today-col: #FAF1F6; --sheet-2: #FCFCFC; --d1: #C05191; --d2: #AE78AB; --d3: #E3E6DF; }
+@media (prefers-color-scheme: dark) { :root[data-palette="fuchsia"]:not([data-theme="light"]) { --accent: #CC5C9C; --accent-soft: #392737; --paper: #16161B; --grid-line: #211A23; --today-col: #28212C; --sheet-2: #1C1E24; } }
+:root[data-theme="dark"][data-palette="fuchsia"] { --accent: #CC5C9C; --accent-soft: #392737; --paper: #16161B; --grid-line: #211A23; --today-col: #28212C; --sheet-2: #1C1E24; }
+:root[data-palette="periwink"] { --accent: #B75663; --accent-soft: #F9E9EB; --paper: #FAFAF8; --grid-line: #F5F5F0; --today-col: #FCF4F5; --sheet-2: #FCFCFB; --d1: #A0B1D8; --d2: #E6E6DB; --d3: #DC7783; }
+@media (prefers-color-scheme: dark) { :root[data-palette="periwink"]:not([data-theme="light"]) { --accent: #DC7783; --accent-soft: #3F2F34; --paper: #17181A; --grid-line: #241E21; --today-col: #2B262A; --sheet-2: #1D2023; } }
+:root[data-theme="dark"][data-palette="periwink"] { --accent: #DC7783; --accent-soft: #3F2F34; --paper: #17181A; --grid-line: #241E21; --today-col: #2B262A; --sheet-2: #1D2023; }
+:root[data-palette="peach"] { --accent: #9B6574; --accent-soft: #FAF0F3; --paper: #F9F3EF; --grid-line: #F3E6DE; --today-col: #FCF8F9; --sheet-2: #FCF9F7; --d1: #BD9DC4; --d2: #DFA4B4; --d3: #E2C3B1; }
+@media (prefers-color-scheme: dark) { :root[data-palette="peach"]:not([data-theme="light"]) { --accent: #DFA4B4; --accent-soft: #40393F; --paper: #181A1D; --grid-line: #242326; --today-col: #2B2B30; --sheet-2: #1D2226; } }
+:root[data-theme="dark"][data-palette="peach"] { --accent: #DFA4B4; --accent-soft: #40393F; --paper: #181A1D; --grid-line: #242326; --today-col: #2B2B30; --sheet-2: #1D2226; }
+:root[data-palette="lemon"] { --accent: #AC5C64; --accent-soft: #FAECEE; --paper: #FAFBF4; --grid-line: #F5F6E7; --today-col: #FDF6F6; --sheet-2: #FDFDF9; --d1: #E8E9C7; --d2: #B2C0C9; --d3: #E08B92; }
+@media (prefers-color-scheme: dark) { :root[data-palette="lemon"]:not([data-theme="light"]) { --accent: #E08B92; --accent-soft: #403438; --paper: #18191B; --grid-line: #242023; --today-col: #2C282C; --sheet-2: #1D2124; } }
+:root[data-theme="dark"][data-palette="lemon"] { --accent: #E08B92; --accent-soft: #403438; --paper: #18191B; --grid-line: #242023; --today-col: #2C282C; --sheet-2: #1D2124; }
+:root[data-palette="pop"] { --accent: #C93F83; --accent-soft: #F8E2ED; --paper: #FBF1E7; --grid-line: #F7E1CC; --today-col: #FCF1F6; --sheet-2: #FDF8F3; --d1: #005FAA; --d2: #D54B8D; --d3: #EDB886; }
+@media (prefers-color-scheme: dark) { :root[data-palette="pop"]:not([data-theme="light"]) { --accent: #DA5092; --accent-soft: #3E2636; --paper: #17161B; --grid-line: #231922; --today-col: #2A212B; --sheet-2: #1D1D24; } }
+:root[data-theme="dark"][data-palette="pop"] { --accent: #DA5092; --accent-soft: #3E2636; --paper: #17161B; --grid-line: #231922; --today-col: #2A212B; --sheet-2: #1D1D24; }
+:root[data-palette="lavender"] { --accent: #A65D87; --accent-soft: #F7EBF2; --paper: #F9FAFB; --grid-line: #F2F5F6; --today-col: #FBF5F8; --sheet-2: #FCFCFD; --d1: #DFE6E9; --d2: #CF82AD; --d3: #7B7FB8; }
+@media (prefers-color-scheme: dark) { :root[data-palette="lavender"]:not([data-theme="light"]) { --accent: #CF82AD; --accent-soft: #3C323D; --paper: #17191D; --grid-line: #221F26; --today-col: #2A272F; --sheet-2: #1C2025; } }
+:root[data-theme="dark"][data-palette="lavender"] { --accent: #CF82AD; --accent-soft: #3C323D; --paper: #17191D; --grid-line: #221F26; --today-col: #2A272F; --sheet-2: #1C2025; }
+:root[data-palette="lime"] { --accent: #AA5E71; --accent-soft: #FAEDF0; --paper: #FAFAEA; --grid-line: #F4F4D2; --today-col: #FDF6F8; --sheet-2: #FCFCF4; --d1: #E4E594; --d2: #C3B4D1; --d3: #E190A2; }
+@media (prefers-color-scheme: dark) { :root[data-palette="lime"]:not([data-theme="light"]) { --accent: #E190A2; --accent-soft: #40353B; --paper: #18191C; --grid-line: #242125; --today-col: #2C292E; --sheet-2: #1D2125; } }
+:root[data-theme="dark"][data-palette="lime"] { --accent: #E190A2; --accent-soft: #40353B; --paper: #18191C; --grid-line: #242125; --today-col: #2C292E; --sheet-2: #1D2125; }
