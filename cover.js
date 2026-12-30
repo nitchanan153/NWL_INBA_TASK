@@ -35,7 +35,10 @@
   ];
   const TS = Object.fromEntries(TEXT_STYLES.map(t => [t.id, t]));
   const PEN_SIZES = [{ w: 6, name: 'เล็ก' }, { w: 12, name: 'กลาง' }, { w: 24, name: 'ใหญ่' }];
-  const BIG = new Set(['tape-red', 'tape-check', 'tape-pink', 'ticket']);
+  const CATS = (ST.cats && ST.cats.length) ? ST.cats : [{ id: 'all', name: 'ทั้งหมด' }];
+  let trayCat = CATS[0].id;
+  // ขนาดเริ่มต้นตามสัดส่วนสติกเกอร์ (เทป ป้ายยาว ๆ ใหญ่กว่า)
+  const sizeOf = k => { const v = (ST.byId[k] && ST.byId[k].vb || '0 0 1 1').split(' ').map(Number), r = v[2] / v[3]; return r > 2.2 ? .42 : r > 1.6 ? .34 : .24; };
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const rid = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -192,8 +195,9 @@
         <button type="button" class="btn primary cv-done">เสร็จ</button>
       </div>
       <div class="cv-sheet" data-sheet="stickers" hidden>
+        <div class="cv-cats" role="tablist" aria-label="หมวดสติกเกอร์">${CATS.map(c => `<button type="button" class="cv-chip cv-cat" role="tab" data-cat="${c.id}" aria-selected="false">${esc(c.name)} <small>${ST.list.filter(s => s.cat === c.id).length}</small></button>`).join('')}</div>
+        <div class="cv-stickers" role="tabpanel"></div>
         <p class="cv-tip">แตะสติกเกอร์เพื่อติดบนปก · ลากเพื่อย้าย · ใช้ปุ่ม ↻ หรือสองนิ้วเพื่อหมุนและย่อขยาย</p>
-        <div class="cv-stickers">${ST.list.map(s => `<button type="button" class="cv-st" data-k="${s.id}" aria-label="${esc(s.name)}" title="${esc(s.name)}">${ST.html(s.id)}</button>`).join('')}</div>
       </div>
       <div class="cv-sheet" data-sheet="text" hidden>
         <label class="sr-only" for="cv-t">ข้อความบนปก</label>
@@ -290,8 +294,19 @@
     if (sheet === 'text' && !editTextId) fillText(null);
     if (sheet !== 'text') editTextId = null;
     if (sheet === 'draw') syncDrawUI();
+    if (sheet === 'stickers') renderTray(trayCat);
     if (sheet === 'color') scr.querySelectorAll('.cv-cc').forEach(b => b.setAttribute('aria-checked', String(b.dataset.cc === work.color)));
     requestAnimationFrame(placeSel);
+  }
+  // ถาดสติกเกอร์: แสดงทีละหมวด
+  function renderTray(cat) {
+    trayCat = cat;
+    const list = cat === 'all' ? ST.list : ST.list.filter(s => s.cat === cat);
+    $('.cv-stickers').innerHTML = list.map(s => `<button type="button" class="cv-st" data-k="${s.id}" aria-label="${esc(s.name)}" title="${esc(s.name)}">${ST.html(s.id)}</button>`).join('');
+    $('.cv-stickers').scrollTop = 0;
+    scr.querySelectorAll('.cv-cat').forEach(b => b.setAttribute('aria-selected', String(b.dataset.cat === cat)));
+    const on = scr.querySelector('.cv-cat[aria-selected="true"]');
+    if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function setMode(m) {
     mode = m;
@@ -342,7 +357,7 @@
   }
   function addSticker(k) {
     pushUndo();
-    const it = { id: rid(), k, x: r4(.5 + (Math.random() - .5) * .3), y: r4(.45 + (Math.random() - .5) * .3), s: BIG.has(k) ? .4 : .24, r: Math.round((Math.random() - .5) * 24) };
+    const it = { id: rid(), k, x: r4(.5 + (Math.random() - .5) * .3), y: r4(.45 + (Math.random() - .5) * .3), s: sizeOf(k), r: Math.round((Math.random() - .5) * 24) };
     work.items.push(it);
     commit(); render(); select(it.id);
   }
@@ -478,6 +493,7 @@
     book.addEventListener('click', e => { if (!editing && !e.target.closest('.cv-h')) open(); });
     scr.querySelectorAll('.cv-tool').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.sheet)));
     $('.cv-stickers').addEventListener('click', e => { const b = e.target.closest('.cv-st'); if (b) addSticker(b.dataset.k); });
+    $('.cv-cats').addEventListener('click', e => { const b = e.target.closest('.cv-cat'); if (b) renderTray(b.dataset.cat); });
     $('.cv-ccs').addEventListener('click', e => {
       const b = e.target.closest('.cv-cc');
       if (!b || work.color === b.dataset.cc) return;
