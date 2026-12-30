@@ -20,14 +20,17 @@
     { sym: '✗', label: 'ไม่เสร็จ',          k: 'fail' },
     { sym: '⊘', label: 'ยกเลิก',            k: 'cancel' }
   ];
-  // การมาทำงาน — เลือกครั้งเดียวต่อวัน (แถวบนสุดของตาราง) แยกจากสถานะงาน
+  // การมาทำงาน — เลือกทั้งวัน หรือแยกช่วงเช้า / บ่าย (แถวบนสุดของตาราง) แยกจากสถานะงาน
   const ATTENDS = [
     { k: 'office', sym: '●', label: 'มาทำงาน (ออฟฟิศ)', short: 'ออฟฟิศ' },
+    { k: 'out',    sym: '↗', label: 'ปฏิบัติงานนอกสถานที่', short: 'นอกสถานที่' },
     { k: 'wfa',    sym: '⌂', label: 'WFA',              short: 'WFA' },
     { k: 'leave',  sym: '○', label: 'ลา',               short: 'ลา' },
     { k: 'off',    sym: '–', label: 'ไม่มีงาน',          short: 'ไม่มีงาน' }
   ];
   const ATTEND_OF = Object.fromEntries(ATTENDS.map(a => [a.k, a]));
+  const HALF = '__half';                                   // ตัวเลือก "แยกเช้า / บ่าย" ในดร็อปดาวน์
+  const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
   const KEY_OF = Object.fromEntries(STATUSES.map(s => [s.sym, s.k]));
   const OPEN = new Set(['◐', '✗']);   // สถานะที่ถือว่ายังต้องทำต่อ
   const TH_MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
@@ -89,7 +92,9 @@
   /* =========================================================
    * 4) State, การแปลงข้อมูลเวอร์ชันเก่า และ LocalStorage
    *    day = { attend, tasks:[{s,t,from?,to?}×5], assigns:[{id,t,done,due?,to?}], remark }
-   *    attend = การมาทำงานของวัน ('' | office | wfa | leave | off)
+   *    attend = การมาทำงานทั้งวัน ('' | office | out | wfa | leave | off) — ถ้ามี pm คือช่วงเช้า
+   *    pm     = การมาทำงานช่วงบ่าย (มีเฉพาะวันที่แยกเช้า / บ่าย เช่น ลาครึ่งวัน)
+   *    out    = เวลารับรองการปฏิบัติงานนอกสถานที่ { from: 'HH:MM', to: 'HH:MM', place } (มีเมื่อเลือก ↗ นอกสถานที่)
    *    from   = ที่มาของ Task (ยกมาจาก Task อื่น หรือมาจากงานมอบหมาย)
    *    to     = Task ปลายทางที่ถูกยกไป
    *    cats   = รายการหมวด/คำค้นของ Mind Map (ข้อความ · null = ใช้หมวดตั้งต้น)
@@ -101,6 +106,9 @@
 
   const blankTask = () => ({ s: '', t: '' });
   const blankDay = () => ({ attend: '', tasks: Array.from({ length: N_TASKS }, blankTask), assigns: [], remark: '' });
+  const isHalf = d => !!d && d.pm !== undefined;                       // วันนี้แยกเช้า / บ่าย
+  const hasOut = d => !!d && (d.attend === 'out' || d.pm === 'out');   // มีช่วงที่ไปนอกสถานที่
+  const outMissing = d => hasOut(d) && !(d.out && d.out.from && d.out.to);
 
   // เวอร์ชัน 1 มี 4 สถานะ: แยก "–" เป็น ลา/WFA/ไม่มีงาน และ "✗" เป็น ไม่เสร็จ/ยกเลิก โดยดูจากข้อความ
   function migrateStatus(s, text) {
@@ -148,6 +156,14 @@
     const day = blankDay();
     if (!raw) return { day };
     if (ver >= 3 && ATTEND_OF[raw.attend]) day.attend = raw.attend;
+    if (ver >= 3 && typeof raw.pm === 'string' && (raw.pm === '' || ATTEND_OF[raw.pm])) day.pm = raw.pm;
+    if (raw.out && typeof raw.out === 'object' && hasOut(day)) {
+      day.out = {
+        from: TIME_RE.test(raw.out.from) ? raw.out.from : '',
+        to: TIME_RE.test(raw.out.to) ? raw.out.to : '',
+        place: typeof raw.out.place === 'string' ? raw.out.place : ''
+      };
+    }
     const removed = new Set(), notes = [];
     if (Array.isArray(raw.tasks)) raw.tasks.slice(0, N_TASKS).forEach((t, i) => {
       if (!t) return;
@@ -236,7 +252,7 @@
     return { days, holidays, cats, catMap };
   }
   const ensureDay = iso => (state.days[iso] ||= blankDay());
-  const dayHasData = d => !!d && (d.attend !== '' || d.remark !== '' || d.assigns.length > 0 || d.tasks.some(t => t.s !== '' || t.t !== ''));
+  const dayHasData = d => !!d && (d.attend !== '' || (isHalf(d) && d.pm !== '') || d.remark !== '' || d.assigns.length > 0 || d.tasks.some(t => t.s !== '' || t.t !== ''));
   const hasAnyData = () => Object.values(state.days).some(dayHasData);
   const findAssign = (iso, id) => state.days[iso]?.assigns.find(a => a.id === id);
 
@@ -422,14 +438,54 @@
     return `<option value=""${cur === '' ? ' selected' : ''}>สถานะงาน</option>` + STATUSES
       .map(s => `<option value="${s.sym}"${s.sym === cur ? ' selected' : ''}>${s.sym}  ${s.label}</option>`).join('');
   }
-  function attendOptions(cur) {
-    return `<option value=""${cur === '' ? ' selected' : ''}>ระบุการมาทำงาน</option>` + ATTENDS
-      .map(a => `<option value="${a.k}"${a.k === cur ? ' selected' : ''}>${a.sym}  ${a.label}</option>`).join('');
+  function attendOptions(cur, withHalf) {
+    return `<option value=""${cur === '' ? ' selected' : ''}>${withHalf ? 'ระบุการมาทำงาน' : 'ระบุ'}</option>` + ATTENDS
+      .map(a => `<option value="${a.k}"${a.k === cur ? ' selected' : ''}>${a.sym}  ${a.label}</option>`).join('')
+      + (withHalf ? `<option disabled>──────────</option><option value="${HALF}">◑  แยกเช้า / บ่าย (ลาครึ่งวัน ฯลฯ)</option>` : '');
   }
   // ป้ายเล็กบนหัววันที่ (หัวตารางติดบน จึงเห็นการมาทำงานตลอดแม้เลื่อนลง)
   function attendTagHTML(iso) {
-    const a = ATTEND_OF[state.days[iso]?.attend];
+    const d = state.days[iso];
+    if (isHalf(d)) {
+      const am = ATTEND_OF[d.attend], pm = ATTEND_OF[d.pm];
+      if (am || pm) {
+        const one = (lab, a) => `<i data-k="${a ? a.k : 'none'}">${lab} ${a ? `${a.sym}<span class="lbl"> ${a.short}</span>` : '–'}</i>`;
+        return `<span class="att-tag half" id="ah-${iso}" title="เช้า: ${am ? am.short : 'ไม่ระบุ'} · บ่าย: ${pm ? pm.short : 'ไม่ระบุ'}">${one('ช', am)}${one('บ', pm)}</span>`;
+      }
+    }
+    const a = ATTEND_OF[d?.attend];
     return `<span class="att-tag" id="ah-${iso}"${a ? ` data-k="${a.k}"` : ' hidden'}>${a ? `${a.sym} ${a.short}` : ''}</span>`;
+  }
+  // ช่องการมาทำงานของวัน: ทั้งวัน (1 ดร็อปดาวน์) หรือ เช้า / บ่าย + เวลารับรองเมื่อไปนอกสถานที่
+  function attendCellHTML(iso) {
+    const d = state.days[iso];
+    const am = d?.attend || '';
+    const sel = (slot, cur, id, label, withHalf) =>
+      `<span class="sel att" data-k="${cur || 'none'}"><select class="attend" id="${id}" data-date="${iso}" data-slot="${slot}" aria-label="${label} วันที่ ${iso}">${attendOptions(cur, withHalf)}</select></span>`;
+    let h;
+    if (isHalf(d)) {
+      h = `<div class="att-half">
+        <label class="att-slot"><span class="att-slot-lab">เช้า</span>${sel('am', am, `w-${iso}`, 'การมาทำงานช่วงเช้า')}</label>
+        <label class="att-slot"><span class="att-slot-lab">บ่าย</span>${sel('pm', d.pm, `wp-${iso}`, 'การมาทำงานช่วงบ่าย')}</label>
+        <button type="button" class="lk tool att-full" data-date="${iso}" title="ใช้ค่าช่วงเช้าเป็นทั้งวัน">รวมเป็นทั้งวัน</button>
+      </div>`;
+    } else {
+      h = sel('full', am, `w-${iso}`, 'การมาทำงาน', true);
+    }
+    if (hasOut(d)) {
+      const o = d.out || {};
+      const when = isHalf(d) ? (d.attend === 'out' && d.pm === 'out' ? 'ทั้งวัน' : d.attend === 'out' ? 'ช่วงเช้า' : 'ช่วงบ่าย') : 'ทั้งวัน';
+      h += `<div class="att-out" data-k="out">
+        <div class="att-out-head">↗ เวลานอกสถานที่ <span>(${when})</span><span class="att-warn" id="aw-${iso}"${outMissing(d) ? '' : ' hidden'}>ยังไม่ระบุเวลา</span></div>
+        <div class="att-out-time">
+          <input type="time" class="field att-in" data-date="${iso}" data-f="from" value="${esc(o.from || '')}" aria-label="เวลาออกไปนอกสถานที่ วันที่ ${iso}">
+          <span aria-hidden="true">–</span>
+          <input type="time" class="field att-in" data-date="${iso}" data-f="to" value="${esc(o.to || '')}" aria-label="เวลากลับ วันที่ ${iso}">
+        </div>
+        <input type="text" class="field att-in att-place" data-date="${iso}" data-f="place" value="${esc(o.place || '')}" placeholder="สถานที่ / ภารกิจ" aria-label="สถานที่หรือภารกิจ วันที่ ${iso}">
+      </div>`;
+    }
+    return `<div class="att-box" id="ab-${iso}">${h}</div>`;
   }
 
   function linkHTML(iso, row) {
@@ -513,12 +569,9 @@
     html += '</tr></thead><tbody>';
 
     // แถวการมาทำงาน (1 ค่าต่อวัน) — แยกจากสถานะงานของแต่ละ Task
-    html += '<tr class="attend-row"><th scope="row" class="rowlab">การมาทำงาน<small>ออฟฟิศ / WFA / ลา</small></th>';
+    html += '<tr class="attend-row"><th scope="row" class="rowlab">การมาทำงาน<small>ทั้งวัน หรือ เช้า / บ่าย</small></th>';
     cols.forEach((c, i) => {
-      const a = state.days[c.iso]?.attend || '';
-      html += `<td class="cell ${colCls[i]}"><div class="cell-in">
-        <span class="sel att" data-k="${a || 'none'}"><select class="attend" id="w-${c.iso}" data-date="${c.iso}" aria-label="การมาทำงาน วันที่ ${c.iso}">${attendOptions(a)}</select></span>
-      </div></td>`;
+      html += `<td class="cell ${colCls[i]}"><div class="cell-in">${attendCellHTML(c.iso)}</div></td>`;
     });
     html += '</tr>';
 
@@ -587,11 +640,13 @@
     if (skipped) lastSkipped = skipped;
     const cnt = Object.fromEntries(STATUSES.map(s => [s.k, 0])); cnt.none = 0;
     const att = Object.fromEntries(ATTENDS.map(a => [a.k, 0]));
-    let total = 0;
+    let total = 0, outNoTime = 0;
     cols.forEach(c => {
       const d = state.days[c.iso];
       if (!d) return;
-      if (d.attend) att[d.attend]++;
+      if (isHalf(d)) { if (d.attend) att[d.attend] += 0.5; if (d.pm) att[d.pm] += 0.5; }   // ครึ่งวัน = 0.5 วัน
+      else if (d.attend) att[d.attend]++;
+      if (outMissing(d)) outNoTime++;
       d.tasks.forEach(t => { if (t.t.trim() === '') return; total++; cnt[KEY_OF[t.s] || 'none']++; });
     });
     const pct = total ? Math.round(cnt.done / total * 100) : 0;
@@ -605,8 +660,9 @@
     });
     if (cnt.none) html += `<span class="chip" title="มีข้อความแต่ยังไม่เลือกสถานะ">ยังไม่ระบุสถานะ <b>${cnt.none}</b></span>`;
     const attHTML = ATTENDS.filter(a => att[a.k])
-      .map(a => `<span class="chip" data-k="${a.k}" title="${a.label}">${a.sym} <span class="lbl">${a.short}</span> <b>${att[a.k]}</b> วัน</span>`).join('');
+      .map(a => `<span class="chip" data-k="${a.k}" title="${a.label}">${a.sym} <span class="lbl">${a.short}</span> <b>${att[a.k] % 1 ? att[a.k].toFixed(1) : att[a.k]}</b> วัน</span>`).join('');
     if (attHTML) html += `<span class="stat-sep" aria-hidden="true"></span><span class="stat-lab">การมาทำงาน</span>${attHTML}`;
+    if (outNoTime) html += `<span class="chip" data-k="fail" title="วันที่เลือก ↗ นอกสถานที่ แต่ยังไม่ใส่เวลาออก-กลับ">↗ ยังไม่ระบุเวลา <b>${outNoTime}</b> วัน</span>`;
     $('#month-stats').innerHTML = html;
   }
 
@@ -657,16 +713,39 @@
    * 9) Event ในตาราง
    * ========================================================= */
   function afterChange(iso) { updateSummary(iso); renderStats(); updateBadge(); updateEmptyHint(); save(); }
+  // วาดช่องการมาทำงานและป้ายหัววันที่ใหม่ (เปลี่ยนระหว่างทั้งวัน / เช้า-บ่าย หรือมี/ไม่มีเวลานอกสถานที่)
+  function updateAttend(iso, focusId) {
+    const box = document.getElementById(`ab-${iso}`);
+    if (box) box.outerHTML = attendCellHTML(iso);
+    const tag = document.getElementById(`ah-${iso}`);
+    if (tag) tag.outerHTML = attendTagHTML(iso);
+    if (focusId) { const f = document.getElementById(focusId); if (f) f.focus({ preventScroll: true }); }
+  }
+  // เวลา / สถานที่ของการปฏิบัติงานนอกสถานที่
+  function setOut(el) {
+    const iso = el.dataset.date, day = ensureDay(iso), f = el.dataset.f;
+    day.out ||= { from: '', to: '', place: '' };
+    if (f === 'place') day.out.place = el.value;
+    else day.out[f] = TIME_RE.test(el.value) ? el.value : '';
+    const w = document.getElementById(`aw-${iso}`);
+    if (w) w.hidden = !outMissing(day);
+    renderStats();
+    save();
+  }
 
   grid.addEventListener('change', e => {
     const el = e.target;
     if (el.matches('select.attend')) {
-      const iso = el.dataset.date;
-      ensureDay(iso).attend = ATTEND_OF[el.value] ? el.value : '';
-      el.parentElement.dataset.k = el.value || 'none';
-      const tag = document.getElementById(`ah-${iso}`);
-      if (tag) tag.outerHTML = attendTagHTML(iso);
+      const iso = el.dataset.date, day = ensureDay(iso), slot = el.dataset.slot, v = el.value;
+      let focus = el.id;
+      if (slot === 'full' && v === HALF) { day.pm = day.attend; focus = `w-${iso}`; }   // แยกเช้า / บ่าย: เริ่มจากค่าเดิมทั้งสองช่วง
+      else if (slot === 'pm') day.pm = ATTEND_OF[v] ? v : '';
+      else day.attend = ATTEND_OF[v] ? v : '';
+      if (hasOut(day)) day.out ||= { from: '', to: '', place: '' };
+      updateAttend(iso, focus);
       afterChange(iso);
+    } else if (el.classList.contains('att-in')) {
+      setOut(el);
     } else if (el.matches('select.status')) {
       const iso = el.dataset.date, row = +el.dataset.row;
       const r = setStatus(iso, row, el.value);
@@ -696,6 +775,7 @@
 
   grid.addEventListener('input', e => {
     const el = e.target;
+    if (el.classList.contains('att-in')) { setOut(el); return; }
     if (el.matches('textarea.note')) {
       const iso = el.dataset.date, day = ensureDay(iso);
       if (el.dataset.field === 'remark') day.remark = el.value;
@@ -749,6 +829,14 @@
   grid.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.classList.contains('att-full')) {
+      const iso = b.dataset.date, day = ensureDay(iso);
+      delete day.pm;                                   // ใช้ค่าช่วงเช้าเป็นทั้งวัน
+      if (!hasOut(day)) delete day.out;
+      updateAttend(iso, `w-${iso}`);
+      afterChange(iso);
+      return;
+    }
     if (b.dataset.carry) {
       const pos = carryTask(b.dataset.carry, +b.dataset.row);
       if (pos) { refresh(); toastPlaced(`ยกไป Task ${pos.row + 1} วันที่ ${fmtShort(pos.date)} แล้ว`, pos); }
