@@ -3,7 +3,7 @@
  * - ฟอนต์ Google: ใช้ของในแคชก่อน (ไฟล์ฟอนต์ไม่เปลี่ยน)
  * - ข้อมูลงานอยู่ใน LocalStorage ไม่ได้ผ่านไฟล์นี้ · การซิงก์ (POST /api/sync) ไม่ถูกแคช
  */
-const CACHE = 'nwl-task-v3-5';
+const CACHE = 'nwl-task-v3-6';
 const SHELL = [
   './',
   './style.css',

@@ -71,7 +71,13 @@
     <button type="button" class="btn sm" id="hint-import">นำเข้าไฟล์ .json</button>
   </div>
 
-  <div class="grid-wrap" id="grid-wrap" role="tabpanel" aria-labelledby="tab-grid">
+  <!-- มือถือ: แถบเลือกวัน (ดูทีละวัน) -->
+  <nav class="day-strip" id="day-strip" aria-label="เลือกวัน" hidden>
+    <button type="button" class="iconbtn ds-arrow" id="ds-prev" aria-label="วันก่อนหน้า">‹</button>
+    <div class="ds-list" id="ds-list"></div>
+    <button type="button" class="iconbtn ds-arrow" id="ds-next" aria-label="วันถัดไป">›</button>
+  </nav>
+    <div class="grid-wrap" id="grid-wrap" role="tabpanel" aria-labelledby="tab-grid">
     <table class="tt" id="grid" aria-label="ตารางงานรายวัน"></table>
   </div>
 
