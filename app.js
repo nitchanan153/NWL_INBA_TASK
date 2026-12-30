@@ -120,7 +120,7 @@
    *    cats   = รายการหมวด/คำค้นของ Mind Map (ข้อความ · null = ใช้หมวดตั้งต้น)
    *    catMap = งานที่ผู้ใช้ย้ายหมวดเอง { ข้อความงานต้นทาง (ตัวเล็ก): "หมวดหลัก › หมวดย่อย" }
    *    prefs  = ธีมสีและการตกแต่ง { palette, flowers, cover } (ติดไปกับไฟล์สำรองและการซิงก์)
-   *    weeks  = หน้า Weekly { วันจันทร์ของสัปดาห์: { goals:[{id,t,done}], note } }
+   *    weeks  = หน้า Weekly { วันจันทร์ของสัปดาห์: { goals:[{id,t,done}], note, meetings:[{id,date,title,note}] } }
    *    cover  = หน้าปกสมุด (ดู cover.js) · null = ใช้ปกตั้งต้น
    * ========================================================= */
   const emptyState = () => ({ days: {}, holidays: [], cats: null, catMap: {}, prefs: normPrefs(null), weeks: {}, cover: null });
@@ -277,22 +277,29 @@
     if (raw.weeks && typeof raw.weeks === 'object') {
       for (const [k, v] of Object.entries(raw.weeks)) {
         if (!isISO(k) || dowOf(k) !== 1) continue;
-        const w = normWeek(v);
+        const w = normWeek(v, k);
         if (weekHasData(w)) weeks[k] = w;
       }
     }
     const cover = window.NWLCover ? window.NWLCover.normalize(raw.cover) : (raw.cover && typeof raw.cover === 'object' ? raw.cover : null);
     return { days, holidays, cats, catMap, prefs: normPrefs(raw.prefs), weeks, cover };
   }
-  function normWeek(v) {
-    const w = { goals: [], note: '' };
+  function normWeek(v, k) {
+    const w = { goals: [], note: '', meetings: [] };
     if (!v || typeof v !== 'object') return w;
     if (Array.isArray(v.goals)) w.goals = v.goals.filter(g => g && typeof g.t === 'string')
       .map(g => ({ id: typeof g.id === 'string' ? g.id : uid(), t: g.t, done: !!g.done }));
     if (typeof v.note === 'string') w.note = v.note;
+    if (Array.isArray(v.meetings)) w.meetings = v.meetings
+      .filter(m => m && ((typeof m.title === 'string' && m.title.trim()) || (typeof m.note === 'string' && m.note.trim())))
+      .map(m => ({
+        id: typeof m.id === 'string' ? m.id : uid(),
+        date: isISO(m.date) && (!k || (m.date >= k && m.date <= addDays(k, 6))) ? m.date : k,
+        title: typeof m.title === 'string' ? m.title : '', note: typeof m.note === 'string' ? m.note : ''
+      }));
     return w;
   }
-  const weekHasData = w => !!w && (w.note !== '' || w.goals.length > 0);
+  const weekHasData = w => !!w && (w.note !== '' || w.goals.length > 0 || (w.meetings && w.meetings.length > 0));
   const ensureDay = iso => (state.days[iso] ||= blankDay());
   const dayHasData = d => !!d && (d.attend !== '' || (isHalf(d) && d.pm !== '') || d.remark !== '' || d.assigns.length > 0 || d.tasks.some(t => t.s !== '' || t.t !== ''));
   const hasAnyData = () => Object.values(state.days).some(dayHasData);
@@ -963,7 +970,7 @@
   function goMonth(y, m) {
     if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; }
     view = { y, m };
-    if (tab === 'week') { const t = todayISO(), p = parseISO(t); wkStart = mondayOf(p.y === y && p.m === m ? t : firstWeekday(y, m)); }
+    if (tab === 'week') { const t = todayISO(), p = parseISO(t); wkStart = clampWeek(mondayOf(p.y === y && p.m === m ? t : firstWeekday(y, m))); }
     render();
     wrap.scrollTop = 0;
     scrollToDate(todayISO());
@@ -1537,20 +1544,29 @@
   }, { passive: true, capture: true });
 
   /* =========================================================
-   * 15.7) Weekly: ภาพรวมงานทั้งสัปดาห์ (จันทร์–ศุกร์ · เสาร์–อาทิตย์แสดงเมื่อมีบันทึก)
-   *       + เป้าหมาย / โน้ตประจำสัปดาห์ (state.weeks[วันจันทร์])
+   * 15.7) Weekly: สรุปประชุม (พื้นที่หลัก) + เป้าหมาย & โน้ต (การ์ดเล็ก) + งานรายวันของสัปดาห์
+   *       state.weeks[วันจันทร์] = { goals:[{id,t,done}], note, meetings:[{id,date,title,note}] }
+   *       เริ่มตั้งแต่สัปดาห์ที่ 1 ของปี 2570 (นับสัปดาห์แบบ ISO: จันทร์ 4 ม.ค. 2570)
    * ========================================================= */
+  const WEEK_MIN = '2027-01-04';
   const weekPanel = $('#week-panel'), weekGrid = $('#week-grid');
   const mondayOf = iso => addDays(iso, -((dowOf(iso) + 6) % 7));
-  let wkStart = mondayOf(todayISO());
-  function isoWeekNo(mon) {
+  const clampWeek = k => (k < WEEK_MIN ? WEEK_MIN : k);
+  let wkStart = clampWeek(mondayOf(todayISO()));
+  // สัปดาห์ที่เท่าไรของปีไหน (ISO: ปีของวันพฤหัสในสัปดาห์นั้น)
+  function isoWeek(mon) {
     const t = parseISO(addDays(mon, 3));
-    return Math.floor((Date.UTC(t.y, t.m - 1, t.d) - Date.UTC(t.y, 0, 1)) / 864e5 / 7) + 1;
+    return { y: t.y, n: Math.floor((Date.UTC(t.y, t.m - 1, t.d) - Date.UTC(t.y, 0, 1)) / 864e5 / 7) + 1 };
+  }
+  function rangeLabel(k) {
+    const a = parseISO(k), b = parseISO(addDays(k, 4));
+    return a.m === b.m ? `${a.d}–${b.d} ${TH_MON_S[b.m - 1]}` : `${a.d} ${TH_MON_S[a.m - 1]} – ${b.d} ${TH_MON_S[b.m - 1]}`;
   }
   function firstWeekday(y, m) { let d = toISO(y, m, 1); while (dowOf(d) === 0 || dowOf(d) === 6) d = addDays(d, 1); return d; }
-  const ensureWeek = k => (state.weeks[k] ||= { goals: [], note: '' });
+  const ensureWeek = k => { const w = (state.weeks[k] ||= { goals: [], note: '', meetings: [] }); w.meetings ||= []; return w; };
   const ST_OF = Object.fromEntries(STATUSES.map(s => [s.sym, s]));
   const wkSize = el => { el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
+  const hasMeet = k => !!(state.weeks[k] && state.weeks[k].meetings && state.weeks[k].meetings.length);
 
   function weekAttendHTML(d) {
     if (isHalf(d)) {
@@ -1587,47 +1603,96 @@
       <textarea class="wg-text" rows="1" aria-label="เป้าหมาย">${esc(g.t)}</textarea>
       <button type="button" class="wg-del" aria-label="ลบเป้าหมายนี้">×</button></li>`;
   }
+  // บันทึกประชุม 1 รายการ (draft = ยังไม่ได้พิมพ์อะไร ยังไม่บันทึกลงข้อมูล)
+  function meetingHTML(m, k, draft) {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(k, i));
+    return `<article class="mt${draft ? ' draft' : ''}" data-id="${esc(m.id)}">
+      <div class="mt-head">
+        <label class="sr-only" for="mtd-${esc(m.id)}">วันที่ประชุม</label>
+        <select id="mtd-${esc(m.id)}" class="mt-d">${days.map(d => `<option value="${d}"${d === m.date ? ' selected' : ''}>${TH_DOW[dowOf(d)]} ${fmtShort(d)}</option>`).join('')}</select>
+        <label class="sr-only" for="mtt-${esc(m.id)}">หัวข้อประชุม</label>
+        <input type="text" id="mtt-${esc(m.id)}" class="mt-t" value="${esc(m.title)}" placeholder="หัวข้อ เช่น ประชุมทีม T&amp;I" autocomplete="off" enterkeyhint="next">
+        <button type="button" class="mt-del" aria-label="ลบบันทึกประชุมนี้" title="ลบ (แตะ 2 ครั้ง)">×</button>
+      </div>
+      <label class="sr-only" for="mtn-${esc(m.id)}">สรุปประชุม</label>
+      <textarea id="mtn-${esc(m.id)}" class="mt-n" placeholder="สรุปประชุม: ประเด็นที่คุย · มติ · สิ่งที่ต้องทำต่อ (ใคร / เมื่อไร)"></textarea>
+    </article>`;
+  }
+  function weekOptions() {
+    const last = [mondayOf(todayISO()), wkStart, ...Object.keys(state.weeks)].sort().pop();
+    const endY = isoWeek(clampWeek(last)).y;
+    let h = '', y = 0;
+    for (let k = WEEK_MIN; ; k = addDays(k, 7)) {
+      const w = isoWeek(k);
+      if (w.y > endY) break;
+      if (w.y !== y) { if (y) h += '</optgroup>'; y = w.y; h += `<optgroup label="ปี ${y + 543}">`; }
+      h += `<option value="${k}"${k === wkStart ? ' selected' : ''}>${hasMeet(k) ? '● ' : ''}สัปดาห์ ${w.n} · ${rangeLabel(k)}</option>`;
+    }
+    return h + '</optgroup>';
+  }
+  const draftDate = k => { const t = todayISO(); return t >= k && t <= addDays(k, 6) ? t : k; };
   function renderWeek() {
     if (tab !== 'week') return;
-    const k = wkStart, a = parseISO(k), b = parseISO(addDays(k, 4));
-    $('#wk-title').textContent = `สัปดาห์ที่ ${isoWeekNo(k)}`;
-    $('#wk-range').textContent = `${a.d} ${TH_MON_S[a.m - 1]}${a.y !== b.y ? ` ${a.y + 543}` : ''} – ${b.d} ${TH_MON_S[b.m - 1]} ${b.y + 543}`;
-    $('#wk-this').disabled = k === mondayOf(todayISO());
+    const k = wkStart, w = isoWeek(k);
+    $('#wk-title').textContent = `สัปดาห์ที่ ${w.n}`;
+    $('#wk-range').textContent = `${rangeLabel(k)} ${parseISO(addDays(k, 4)).y + 543}`;
+    $('#wk-prev').disabled = k <= WEEK_MIN;
+    $('#wk-this').disabled = k === clampWeek(mondayOf(todayISO()));
+    $('#wk-pick').innerHTML = weekOptions();
+    const wk = state.weeks[k] || { goals: [], note: '', meetings: [] };
+    const meetings = [...(wk.meetings || [])].sort((a, b) => a.date.localeCompare(b.date));
     const hol = new Map(state.holidays.map(x => [x.date, x.name]));
-    const wk = state.weeks[k] || { goals: [], note: '' };
-    let h = `<section class="wk-goals" aria-labelledby="wg-h">
-      <h3 id="wg-h">เป้าหมายสัปดาห์นี้ <span class="wk-gc" id="wk-gc"></span></h3>
-      <ul class="wg-list" id="wg-list">${wk.goals.map(goalHTML).join('')}</ul>
-      <div class="wg-add"><label for="wg-new" class="sr-only">เพิ่มเป้าหมาย</label>
-        <input type="text" id="wg-new" class="wg-new" placeholder="+ เพิ่มเป้าหมาย" autocomplete="off" enterkeyhint="done">
-        <button type="button" class="btn sm" id="wg-add">เพิ่ม</button></div>
-    </section>`;
+    let days = '';
     for (let i = 0; i < 7; i++) {
       const iso = addDays(k, i);
       if (i >= 5 && !dayHasData(state.days[iso])) continue;
-      h += weekDayHTML(iso, hol.get(iso));
-      if (i === 4) h += `<section class="wk-note"><h3><label for="wk-note">โน้ตประจำสัปดาห์</label></h3>
-        <textarea id="wk-note" class="wk-note-ta" placeholder="สรุปสัปดาห์ สิ่งที่ได้เรียนรู้ หรือเรื่องที่ต้องตามต่อ"></textarea></section>`;
+      days += weekDayHTML(iso, hol.get(iso));
     }
-    weekGrid.innerHTML = h;
+    weekGrid.innerHTML = `<div class="week-top">
+        <section class="wk-meet" aria-labelledby="mt-h">
+          <div class="wk-meet-head"><h3 id="mt-h">สรุปประชุม <span class="wk-gc" id="mt-count"></span></h3>
+            <button type="button" class="btn sm" id="mt-add">+ เพิ่มการประชุม</button></div>
+          <div class="mt-list" id="mt-list">${meetings.length ? meetings.map(m => meetingHTML(m, k)).join('') : meetingHTML({ id: uid(), date: draftDate(k), title: '', note: '' }, k, true)}</div>
+        </section>
+        <section class="wk-goals" aria-labelledby="wg-h">
+          <h3 id="wg-h">เป้าหมาย &amp; โน้ต <span class="wk-gc" id="wk-gc"></span></h3>
+          <ul class="wg-list" id="wg-list">${wk.goals.map(goalHTML).join('')}</ul>
+          <div class="wg-add"><label for="wg-new" class="sr-only">เพิ่มเป้าหมาย</label>
+            <input type="text" id="wg-new" class="wg-new" placeholder="+ เพิ่มเป้าหมาย" autocomplete="off" enterkeyhint="done">
+            <button type="button" class="btn sm" id="wg-add">เพิ่ม</button></div>
+          <label for="wk-note" class="sr-only">โน้ตสั้น ๆ ของสัปดาห์</label>
+          <textarea id="wk-note" class="wk-note-ta" rows="2" placeholder="โน้ตสั้น ๆ ของสัปดาห์"></textarea>
+        </section>
+      </div>
+      <h3 class="week-sub">งานรายวัน</h3>
+      <div class="week-days">${days}</div>`;
     $('#wk-note').value = wk.note;
-    updGoalCount();
+    meetings.forEach(m => { const ta = document.getElementById(`mtn-${m.id}`); if (ta) ta.value = m.note; });
+    updGoalCount(); updMeetCount();
     weekGrid.querySelectorAll('textarea').forEach(wkSize);
   }
   function updGoalCount() {
     const w = state.weeks[wkStart], n = w ? w.goals.length : 0;
     $('#wk-gc').textContent = n ? `${w.goals.filter(g => g.done).length}/${n}` : '';
   }
+  function updMeetCount() {
+    const w = state.weeks[wkStart], n = w && w.meetings ? w.meetings.length : 0;
+    $('#mt-count').textContent = n ? `${n} รายการ` : '';
+    const opt = $('#wk-pick').querySelector(`option[value="${wkStart}"]`);
+    if (opt) opt.textContent = `${n ? '● ' : ''}สัปดาห์ ${isoWeek(wkStart).n} · ${rangeLabel(wkStart)}`;
+  }
   function setWeek(k) {
-    wkStart = k;
-    const t = parseISO(addDays(k, 3));                       // เดือนของสัปดาห์ = เดือนของวันพฤหัส
+    wkStart = clampWeek(k);
+    const t = parseISO(addDays(wkStart, 3));                 // เดือนของสัปดาห์ = เดือนของวันพฤหัส
     if (t.y !== view.y || t.m !== view.m) { view = { y: t.y, m: t.m }; mDay = null; render(); }
     else renderWeek();
   }
   $('#wk-prev').addEventListener('click', () => setWeek(addDays(wkStart, -7)));
   $('#wk-next').addEventListener('click', () => setWeek(addDays(wkStart, 7)));
   $('#wk-this').addEventListener('click', () => setWeek(mondayOf(todayISO())));
+  $('#wk-pick').addEventListener('change', e => setWeek(e.target.value));
 
+  // เป้าหมาย
   const goalOf = el => { const li = el.closest('li'); return li && state.weeks[wkStart] && state.weeks[wkStart].goals.find(g => g.id === li.dataset.id); };
   function addGoal() {
     const inp = $('#wg-new'), t = inp.value.trim();
@@ -1645,8 +1710,42 @@
     w.goals = w.goals.filter(g => g.id !== li.dataset.id);
     li.remove(); updGoalCount(); saveNow();
   }
+  // บันทึกประชุม
+  const meetingOf = el => { const a = el.closest('.mt'), w = state.weeks[wkStart]; return a && w && w.meetings && w.meetings.find(m => m.id === a.dataset.id); };
+  function ensureMeeting(art) {
+    const have = meetingOf(art);
+    if (have) return have;
+    const m = { id: art.dataset.id, date: art.querySelector('.mt-d').value, title: '', note: '' };
+    ensureWeek(wkStart).meetings.push(m);
+    art.classList.remove('draft');
+    return m;
+  }
+  function dropEmptyMeeting(art) {
+    const w = state.weeks[wkStart], m = meetingOf(art);
+    if (!w || !m || m.title.trim() || m.note.trim()) return;
+    w.meetings = w.meetings.filter(x => x !== m);
+    art.classList.add('draft');
+    updMeetCount(); saveNow();
+  }
+  function addMeetingDraft() {
+    $('#mt-list').insertAdjacentHTML('beforeend', meetingHTML({ id: uid(), date: draftDate(wkStart), title: '', note: '' }, wkStart, true));
+    const art = $('#mt-list').lastElementChild;
+    wkSize(art.querySelector('.mt-n'));
+    art.querySelector('.mt-t').focus();
+    art.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function removeMeeting(art) {
+    const w = state.weeks[wkStart];
+    if (w && w.meetings) w.meetings = w.meetings.filter(m => m.id !== art.dataset.id);
+    art.remove();
+    if (!$('#mt-list').children.length) addMeetingDraft();
+    updMeetCount(); saveNow();
+  }
+
   weekGrid.addEventListener('change', e => {
-    const c = e.target.closest('.wg-check');
+    const el = e.target;
+    if (el.classList.contains('mt-d')) { const m = meetingOf(el); if (m) { m.date = el.value; save(); } return; }
+    const c = el.closest('.wg-check');
     const g = c && goalOf(c);
     if (!g) return;
     g.done = c.checked;
@@ -1656,6 +1755,11 @@
   weekGrid.addEventListener('input', e => {
     const el = e.target;
     if (el.id === 'wk-note') { ensureWeek(wkStart).note = el.value; wkSize(el); save(); return; }
+    if (el.classList.contains('mt-t') || el.classList.contains('mt-n')) {
+      const m = ensureMeeting(el.closest('.mt'));
+      if (el.classList.contains('mt-t')) m.title = el.value; else { m.note = el.value; wkSize(el); }
+      updMeetCount(); save(); return;
+    }
     if (el.classList.contains('wg-text')) {
       const g = goalOf(el);
       if (g) g.t = el.value.replace(/\n+/g, ' ');
@@ -1664,17 +1768,28 @@
   });
   weekGrid.addEventListener('keydown', e => {
     if (e.isComposing || e.key !== 'Enter') return;
-    if (e.target.id === 'wg-new') { e.preventDefault(); addGoal(); }
-    else if (e.target.classList.contains('wg-text')) { e.preventDefault(); $('#wg-new').focus(); }
+    const el = e.target;
+    if (el.id === 'wg-new') { e.preventDefault(); addGoal(); }
+    else if (el.classList.contains('wg-text')) { e.preventDefault(); $('#wg-new').focus(); }
+    else if (el.classList.contains('mt-t')) { e.preventDefault(); el.closest('.mt').querySelector('.mt-n').focus(); }
   });
   weekGrid.addEventListener('click', e => {
     if (e.target.closest('#wg-add')) { addGoal(); return; }
+    if (e.target.closest('#mt-add')) { addMeetingDraft(); return; }
     const del = e.target.closest('.wg-del');
-    if (del) removeGoal(del.closest('li'));
+    if (del) { removeGoal(del.closest('li')); return; }
+    const md = e.target.closest('.mt-del');
+    if (!md) return;
+    const art = md.closest('.mt'), m = meetingOf(art);
+    if (!m || !(m.title.trim() || m.note.trim()) || md.classList.contains('armed')) { clearTimeout(md._t); removeMeeting(art); return; }
+    md.classList.add('armed'); md.textContent = 'ลบ?';
+    md._t = setTimeout(() => { md.classList.remove('armed'); md.textContent = '×'; }, 3000);
   });
   weekGrid.addEventListener('focusout', e => {
     const el = e.target;
     if (el.classList.contains('wg-text') && !el.value.trim()) removeGoal(el.closest('li'));
+    const art = el.closest('.mt');
+    if (art) setTimeout(() => { if (!art.contains(document.activeElement)) dropEmptyMeeting(art); }, 0);
   });
 
   /* =========================================================

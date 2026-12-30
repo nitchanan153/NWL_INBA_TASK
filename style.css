@@ -693,7 +693,7 @@ html.cards, html.cards body { height: auto; }
 /* ---------- โหมดปากกา: การ์ดอยู่กลางจอ ช่องเขียนใหญ่ มีเส้นบรรทัดให้เขียนตาม ---------- */
 .pen { --pen-line: color-mix(in srgb, var(--accent) 22%, var(--rule)); }
 .pen .grid-wrap, .pen .day-strip { width: 100%; max-width: 860px; margin-inline: auto; }
-.pen textarea.note, .pen .as-text, .pen .wg-text, .pen .wk-note-ta {
+.pen textarea.note, .pen .as-text, .pen .wg-text, .pen .wk-note-ta, .pen .mt-n {
   font-size: 18px; line-height: 34px; padding: 3px 12px;
   background-image: repeating-linear-gradient(to bottom, transparent 0 33px, var(--pen-line) 33px 34px);
   background-position: 0 3px; background-attachment: local;
@@ -704,7 +704,10 @@ html.cards, html.cards body { height: auto; }
 .pen .as-add, .pen .wg-new { font-size: 18px; padding: 12px; min-height: 52px; }
 .pen .as-add-btn, .pen #wg-add { padding: 0 16px; font-size: 15px; }
 .pen .sel select { font-size: 17px; padding: 9px 34px 9px 14px; }
-.pen .wk-note-ta { min-height: 210px; padding: 3px 6px; }
+.pen .wk-note-ta { min-height: 76px; padding: 3px 6px; }
+.pen .mt-n { min-height: 280px; padding: 3px 6px; }
+.pen .mt-t { font-size: 18px; padding: 8px 6px; }
+.pen .mt-d { font-size: 16px; }
 .pen .wg-text { padding: 0 6px; }
 
 /* ปุ่มหน้าปก / ปากกา บนหัวเว็บ */
@@ -721,23 +724,28 @@ html.cards, html.cards body { height: auto; }
   border: 1px solid var(--rule); background: var(--sheet); color: var(--accent); font: 600 14px/1 var(--font-body);
 }
 
-/* ---------- Weekly ---------- */
-.week-panel { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 2px 2px 10px; }
+/* ---------- Weekly: สรุปประชุม (หลัก) + เป้าหมาย & โน้ต (เล็ก) + งานรายวัน ---------- */
+.week-panel { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 2px 2px 12px; }
 .week-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .week-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font: 600 20px/1.2 var(--font-display); }
 .week-title small { font: 500 13px/1.2 var(--font-mono); color: var(--muted); }
-#wk-this:disabled { opacity: .45; cursor: default; }
-.week-grid { display: grid; gap: 16px 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 6px; }
-.wk-goals { grid-row: span 2; }
-@media (max-width: 1180px) { .week-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wk-goals { grid-row: auto; grid-column: 1 / -1; } }
+.week-tools { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.wk-pick { max-width: 270px; font-family: var(--font-body); font-size: 13px; }
+#wk-this:disabled, #wk-prev:disabled { opacity: .4; cursor: default; }
+.week-top { display: grid; grid-template-columns: minmax(0, 2.6fr) minmax(250px, 1fr); gap: 16px 14px; align-items: start; padding-top: 8px; }
+.week-sub { margin: 4px 0 -4px; font: 600 14px/1.2 var(--font-display); color: var(--muted); }
+.week-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1180px) { .week-days { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .week-top { grid-template-columns: minmax(0, 1fr); } .week-days { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
-  .week-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .wk-note { order: 99; }
-  .week-bar { flex-wrap: nowrap; }
+  .week-days { grid-template-columns: minmax(0, 1fr); }
   .week-title { flex: 1 1 auto; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 18px; }
   .week-title small { font-size: 12px; }
+  .week-tools { width: 100%; margin-left: 0; }
+  .wk-pick { flex: 1 1 auto; max-width: none; font-size: 16px; }
+  .wk-meet-head { flex-wrap: wrap; }
 }
-.wk-day, .wk-goals, .wk-note {
+.wk-day, .wk-goals, .wk-meet {
   position: relative; min-width: 0; padding: 12px 14px 14px;
   background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 10px 22px -18px rgba(0, 0, 0, .35);
@@ -746,7 +754,7 @@ html.cards, html.cards body { height: auto; }
 .wk-day.weekend { background: var(--sheet-2); }
 .wk-day.hol { background: repeating-linear-gradient(135deg, var(--sheet) 0 10px, var(--sheet-2) 10px 20px); }
 .wk-dh { display: flex; align-items: center; gap: 10px; padding-bottom: 9px; margin-bottom: 10px; border-bottom: 1px dashed var(--rule); }
-.wk-dn { min-width: 1.25em; font: 600 30px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.wk-dn { min-width: 1.25em; font: 600 28px/1 var(--font-display); font-variant-numeric: tabular-nums; }
 .wk-day.today .wk-dn { color: var(--accent); }
 .wk-dw { display: flex; flex-direction: column; line-height: 1.2; }
 .wk-dw b { font: 600 14px/1.2 var(--font-body); }
@@ -777,41 +785,72 @@ html.cards, html.cards body { height: auto; }
 .wk-out { margin-bottom: 8px; font-size: 12.5px; line-height: 1.4; color: var(--out); }
 .wk-empty { padding: 4px 0; font-size: 13px; color: var(--faint); }
 
-/* เป้าหมาย / โน้ตประจำสัปดาห์: เทปกาวแปะบนการ์ดแบบแพลนเนอร์ */
-.wk-goals, .wk-note { background: var(--remark-bg); }
-.wk-goals::before, .wk-note::before {
+/* เทปกาวแปะบนการ์ดแบบแพลนเนอร์ */
+.wk-meet::before, .wk-goals::before {
   content: ""; position: absolute; top: -10px; left: 50%; width: 96px; height: 20px; border-radius: 2px;
-  transform: translateX(-50%) rotate(-3deg); opacity: .9; pointer-events: none;
+  transform: translateX(-50%) rotate(-2deg); opacity: .9; pointer-events: none;
   background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 50%, transparent) 0 6px, color-mix(in srgb, var(--accent) 22%, transparent) 6px 12px);
 }
-.wk-note::before { transform: translateX(-50%) rotate(4deg); background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--d1) 80%, transparent) 0 6px, color-mix(in srgb, var(--d1) 35%, transparent) 6px 12px); }
-.wk-goals h3, .wk-note h3 { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; font: 600 15px/1.3 var(--font-display); }
+.wk-goals::before { width: 70px; transform: translateX(-50%) rotate(4deg); background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--d1) 80%, transparent) 0 6px, color-mix(in srgb, var(--d1) 35%, transparent) 6px 12px); }
 .wk-gc { font: 500 12px/1 var(--font-mono); color: var(--muted); }
+
+/* สรุปประชุม */
+.wk-meet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 12px; }
+.wk-meet-head h3 { display: flex; align-items: center; gap: 8px; font: 600 17px/1.3 var(--font-display); }
+.mt-list { display: flex; flex-direction: column; gap: 12px; }
+.mt { padding: 10px 12px 6px; border: 1px solid var(--rule); border-radius: 12px; background: var(--remark-bg); }
+.mt.draft { border-style: dashed; background: transparent; }
+.mt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.mt-d {
+  flex: none; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--sheet); color: var(--ink); font: 500 13px/1.2 var(--font-body);
+}
+.mt-t {
+  flex: 1 1 auto; min-width: 0; padding: 6px 6px; border: 0; border-bottom: 1.5px solid var(--rule); border-radius: 0;
+  background: transparent; color: var(--ink); font: 600 15px/1.3 var(--font-body);
+}
+.mt-t:focus { outline: none; border-bottom-color: var(--accent); }
+.mt-del { flex: none; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; color: var(--muted); font: 500 17px/1 var(--font-body); }
+.mt-del:hover { color: var(--fail); background: var(--fail-bg); }
+.mt-del.armed { background: var(--fail); color: #fff; font-size: 12.5px; }
+.mt-n {
+  display: block; width: 100%; min-height: 196px; resize: none; overflow: hidden; padding: 0 4px; border: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 27px, color-mix(in srgb, var(--week-line) 55%, transparent) 27px 28px);
+  background-attachment: local; color: var(--ink); font: 400 14.5px/28px var(--font-body); overflow-wrap: anywhere;
+}
+.mt-n:focus { outline: none; }
+.mt-n::placeholder { color: var(--faint); }
+
+/* เป้าหมาย & โน้ต: การ์ดเล็ก */
+.wk-goals { padding: 12px 12px 10px; background: var(--remark-bg); }
+.wk-goals h3 { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font: 600 15px/1.3 var(--font-display); }
 .wg-list { display: flex; flex-direction: column; }
-.wg { display: grid; grid-template-columns: 22px minmax(0, 1fr) 28px; gap: 6px; align-items: start; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent); }
-.wg-check { width: 19px; height: 19px; margin-top: 6px; accent-color: var(--accent); }
+.wg { display: grid; grid-template-columns: 22px minmax(0, 1fr) 26px; gap: 6px; align-items: start; padding: 2px 0; border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent); }
+.wg-check { width: 18px; height: 18px; margin-top: 5px; accent-color: var(--accent); }
 .wg-text {
   width: 100%; resize: none; overflow: hidden; padding: 3px 4px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--ink); font: 400 14px/1.6 var(--font-body); overflow-wrap: anywhere;
+  background: transparent; color: var(--ink); font: 400 13.5px/1.55 var(--font-body); overflow-wrap: anywhere;
 }
 .wg-text:focus { outline: none; background: var(--sheet); box-shadow: 0 0 0 2px var(--accent-soft); }
 .wg.done .wg-text { color: var(--muted); text-decoration: line-through; }
-.wg-del { width: 28px; height: 28px; border-radius: 50%; color: var(--muted); font-size: 18px; line-height: 1; opacity: 0; transition: opacity .15s; }
+.wg-del { width: 26px; height: 26px; border-radius: 50%; color: var(--muted); font-size: 17px; line-height: 1; opacity: 0; transition: opacity .15s; }
 .wg:hover .wg-del, .wg:focus-within .wg-del { opacity: 1; }
 .wg-del:hover { color: var(--fail); background: var(--fail-bg); }
 @media (hover: none) { .wg-del { opacity: .55; } }
-.wg-add { display: flex; gap: 6px; margin-top: 10px; }
+.wg-add { display: flex; gap: 6px; margin-top: 8px; }
 .wg-new {
-  flex: 1 1 auto; min-width: 0; padding: 8px 10px; border: 1px dashed var(--week-line); border-radius: 8px;
-  background: transparent; color: var(--ink); font: 400 14px/1.4 var(--font-body);
+  flex: 1 1 auto; min-width: 0; padding: 7px 9px; border: 1px dashed var(--week-line); border-radius: 8px;
+  background: transparent; color: var(--ink); font: 400 13.5px/1.4 var(--font-body);
 }
 .wg-new:focus { outline: none; border-style: solid; border-color: var(--accent); background: var(--sheet); }
 .wk-note-ta {
-  display: block; width: 100%; min-height: 168px; resize: none; overflow: hidden; padding: 0 4px; border: 0;
-  background: repeating-linear-gradient(to bottom, transparent 0 27px, color-mix(in srgb, var(--week-line) 55%, transparent) 27px 28px);
-  background-attachment: local; color: var(--ink); font: 400 14px/28px var(--font-body);
+  display: block; width: 100%; min-height: 52px; margin-top: 10px; resize: none; overflow: hidden; padding: 0 4px; border: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 25px, color-mix(in srgb, var(--week-line) 55%, transparent) 25px 26px);
+  background-attachment: local; color: var(--ink); font: 400 13.5px/26px var(--font-body);
 }
 .wk-note-ta:focus { outline: none; }
+/* มือถือ: ช่องพิมพ์ ≥16px กัน iPhone ซูมเองตอนแตะ (วางท้ายเพื่อให้ชนะค่าด้านบน) */
+@media (max-width: 640px) { .mt-t, .mt-n, .mt-d, .wg-text, .wg-new, .wk-note-ta, .wk-pick { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
   .tt td.flash { animation: none; box-shadow: inset 0 0 0 2px var(--accent); }
