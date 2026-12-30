@@ -1220,7 +1220,6 @@
     });
     const isGrid = t === 'grid';
     wrap.hidden = !isGrid;
-    $('#grid-help').hidden = !isGrid;
     $('#month-stats').hidden = !isGrid;
     panel.hidden = isGrid;
     panel.setAttribute('aria-labelledby', `tab-${t}`);
