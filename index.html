@@ -95,15 +95,19 @@
     <table class="tt" id="grid" aria-label="ตารางงานรายวัน"></table>
   </div>
 
-  <!-- Weekly: ภาพรวมงานทั้งสัปดาห์ + เป้าหมาย / โน้ตประจำสัปดาห์ -->
+  <!-- Weekly: สรุปประชุม + เป้าหมาย & โน้ต + งานรายวันของสัปดาห์ (เริ่มสัปดาห์ที่ 1 ปี 2570) -->
   <section class="week-panel" id="week-panel" role="tabpanel" aria-labelledby="tab-week" hidden>
     <div class="week-bar">
       <button type="button" class="iconbtn" id="wk-prev" aria-label="สัปดาห์ก่อนหน้า">‹</button>
       <h2 class="week-title"><span id="wk-title"></span><small id="wk-range"></small></h2>
       <button type="button" class="iconbtn" id="wk-next" aria-label="สัปดาห์ถัดไป">›</button>
-      <button type="button" class="btn sm" id="wk-this">สัปดาห์นี้</button>
+      <span class="week-tools">
+        <button type="button" class="btn sm" id="wk-this">สัปดาห์นี้</button>
+        <label for="wk-pick" class="sr-only">เลือกสัปดาห์ (● = มีสรุปประชุม)</label>
+        <select id="wk-pick" class="field wk-pick" title="เลือกสัปดาห์ (● = มีสรุปประชุม)"></select>
+      </span>
     </div>
-    <div class="week-grid" id="week-grid"></div>
+    <div class="week-body" id="week-grid"></div>
   </section>
 
   <!-- Mind Map / แผนผังงาน: สร้างจากข้อมูลในตารางทุกครั้งที่เปิด จึงอัปเดตตามงานที่เพิ่มเสมอ -->
