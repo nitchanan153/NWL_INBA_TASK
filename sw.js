@@ -1,12 +1,14 @@
 /* Service worker ของ NWL Task — ทำให้เปิดแอปได้แม้ไม่มีอินเทอร์เน็ต
  * - ไฟล์ของแอป: ดึงจากเซิร์ฟเวอร์ก่อนเสมอ (deploy ใหม่แล้วเห็นทันทีเมื่อรีเฟรช) ถ้าออฟไลน์จึงใช้ของในแคช
  * - ฟอนต์ Google: ใช้ของในแคชก่อน (ไฟล์ฟอนต์ไม่เปลี่ยน)
- * - ข้อมูลงานอยู่ใน LocalStorage ไม่ได้ผ่านไฟล์นี้
+ * - ข้อมูลงานอยู่ใน LocalStorage ไม่ได้ผ่านไฟล์นี้ · การซิงก์ (POST /api/sync) ไม่ถูกแคช
  */
-const CACHE = 'nwl-task-v3-3';
+const CACHE = 'nwl-task-v3-4';
 const SHELL = [
   './',
   './style.css',
+  './themes.css',
+  './boot.js',
   './mindmap.js',
   './app.js',
   './manifest.webmanifest',
