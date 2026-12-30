@@ -19,9 +19,12 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&family=Sriracha&display=swap">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="cover.css">
+<script src="stickers.js" defer></script>
+<script src="cover.js" defer></script>
 <script src="mindmap.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -36,6 +39,16 @@
         <h1 class="month-title" id="month-title">—</h1>
         <button type="button" id="next-month" class="iconbtn" aria-label="เดือนถัดไป">›</button>
         <span class="mono text-muted text-xs ml-1" id="month-sub"></span>
+        <span class="hdr-tools">
+          <button type="button" id="open-cover" class="btn tool-btn" title="หน้าปกสมุด">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M3.5 7.5H6M3.5 12H6M3.5 16.5H6"/><path d="M15.5 3v18" stroke-width="2.6" opacity=".55"/></svg>
+            <span class="btn-lbl">หน้าปก</span>
+          </button>
+          <button type="button" id="pen-toggle" class="btn tool-btn" aria-pressed="false" title="โหมดปากกา: เขียนด้วย Apple Pencil หรือปากกาอื่นแล้วกลายเป็นตัวอักษร">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.2 4.3a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"/><path d="M14.5 6l3.5 3.5M4 20h6"/></svg>
+            <span class="btn-lbl">ปากกา</span>
+          </button>
+        </span>
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -47,9 +60,10 @@
       <button type="button" id="open-theme" class="btn">ธีม</button>
       <button type="button" id="open-data" class="btn">ข้อมูล</button>
       <button type="button" id="install-app" class="btn primary" hidden>ติดตั้งแอป</button>
-      <!-- แท็บมุมมอง: ตารางงาน / Mind Map / แผนผังงาน -->
+      <!-- แท็บมุมมอง: ตารางงาน / Weekly / Mind Map / แผนผังงาน -->
       <div class="tabs" role="tablist" aria-label="มุมมอง">
         <button type="button" role="tab" class="tab" id="tab-grid" data-tab="grid" aria-selected="true" aria-controls="grid-wrap">ตารางงาน</button>
+        <button type="button" role="tab" class="tab" id="tab-week" data-tab="week" aria-selected="false" aria-controls="week-panel">Weekly</button>
         <button type="button" role="tab" class="tab" id="tab-mindmap" data-tab="mindmap" aria-selected="false" aria-controls="view-panel">Mind Map</button>
         <button type="button" role="tab" class="tab" id="tab-tree" data-tab="tree" aria-selected="false" aria-controls="view-panel">แผนผังงาน</button>
       </div>
@@ -80,6 +94,17 @@
     <div class="grid-wrap" id="grid-wrap" role="tabpanel" aria-labelledby="tab-grid">
     <table class="tt" id="grid" aria-label="ตารางงานรายวัน"></table>
   </div>
+
+  <!-- Weekly: ภาพรวมงานทั้งสัปดาห์ + เป้าหมาย / โน้ตประจำสัปดาห์ -->
+  <section class="week-panel" id="week-panel" role="tabpanel" aria-labelledby="tab-week" hidden>
+    <div class="week-bar">
+      <button type="button" class="iconbtn" id="wk-prev" aria-label="สัปดาห์ก่อนหน้า">‹</button>
+      <h2 class="week-title"><span id="wk-title"></span><small id="wk-range"></small></h2>
+      <button type="button" class="iconbtn" id="wk-next" aria-label="สัปดาห์ถัดไป">›</button>
+      <button type="button" class="btn sm" id="wk-this">สัปดาห์นี้</button>
+    </div>
+    <div class="week-grid" id="week-grid"></div>
+  </section>
 
   <!-- Mind Map / แผนผังงาน: สร้างจากข้อมูลในตารางทุกครั้งที่เปิด จึงอัปเดตตามงานที่เพิ่มเสมอ -->
   <section class="view-panel" id="view-panel" role="tabpanel" hidden>
@@ -193,6 +218,11 @@
   <div class="dlg-body">
     <div class="theme-grid" id="theme-grid" role="radiogroup" aria-label="ธีมสี"></div>
     <label class="check-row"><input type="checkbox" id="theme-flowers"> แสดงดอกไม้ตกแต่งที่หัวเว็บ</label>
+    <label class="check-row"><input type="checkbox" id="theme-cover"> เปิดเว็บแล้วแสดงหน้าปกสมุดก่อน</label>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn" id="theme-cover-edit">✎ ตกแต่งหน้าปก</button>
+      <button type="button" class="btn" id="theme-cover-reset" data-label="ใช้ปกตั้งต้น">ใช้ปกตั้งต้น</button>
+    </div>
     <p class="dlg-note">ธีมติดไปกับข้อมูล ถ้าเปิดซิงก์ข้ามเครื่อง ทุกเครื่องจะใช้ธีมเดียวกัน · สีสถานะงานและการมาทำงานยังเหมือนเดิม จะได้อ่านง่าย</p>
   </div>
 </dialog>
@@ -221,6 +251,9 @@
     </div>
   </div>
 </dialog>
+
+<!-- หน้าปกสมุด (สร้างใน cover.js) -->
+<div class="cv-screen" id="cover" role="dialog" aria-modal="true" aria-label="หน้าปกสมุด" hidden></div>
 
 <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><span id="toast-actions"></span></div>
 </body>

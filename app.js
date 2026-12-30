@@ -47,7 +47,8 @@
   const THEME_IDS = new Set(THEMES.map(t => t.id));
   const normPrefs = p => ({
     palette: p && typeof p.palette === 'string' && THEME_IDS.has(p.palette) ? p.palette : '',
-    flowers: !(p && p.flowers === false)
+    flowers: !(p && p.flowers === false),
+    cover: !(p && p.cover === false)          // เปิดเว็บแล้วแสดงหน้าปกสมุดก่อน
   });
   const KEY_OF = Object.fromEntries(STATUSES.map(s => [s.sym, s.k]));
   const OPEN = new Set(['◐', '✗']);   // สถานะที่ถือว่ายังต้องทำต่อ
@@ -55,6 +56,7 @@
   const TH_MON_S = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   const EN_MON_S = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const TH_DOW = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+  const TH_DOW_FULL = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
 
   const $ = (s, r = document) => r.querySelector(s);
   const grid = $('#grid');
@@ -117,9 +119,12 @@
    *    to     = Task ปลายทางที่ถูกยกไป
    *    cats   = รายการหมวด/คำค้นของ Mind Map (ข้อความ · null = ใช้หมวดตั้งต้น)
    *    catMap = งานที่ผู้ใช้ย้ายหมวดเอง { ข้อความงานต้นทาง (ตัวเล็ก): "หมวดหลัก › หมวดย่อย" }
-   *    prefs  = ธีมสีและการตกแต่ง { palette, flowers } (ติดไปกับไฟล์สำรองและการซิงก์)
+   *    prefs  = ธีมสีและการตกแต่ง { palette, flowers, cover } (ติดไปกับไฟล์สำรองและการซิงก์)
+   *    weeks  = หน้า Weekly { วันจันทร์ของสัปดาห์: { goals:[{id,t,done}], note } }
+   *    cover  = หน้าปกสมุด (ดู cover.js) · null = ใช้ปกตั้งต้น
    * ========================================================= */
-  let state = { days: {}, holidays: [], cats: null, catMap: {}, prefs: normPrefs(null) };
+  const emptyState = () => ({ days: {}, holidays: [], cats: null, catMap: {}, prefs: normPrefs(null), weeks: {}, cover: null });
+  let state = emptyState();
   let view = (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() + 1 }; })();
   let cols = [];
 
@@ -268,8 +273,26 @@
     if (raw.catMap && typeof raw.catMap === 'object') {
       for (const [k, v] of Object.entries(raw.catMap)) if (typeof v === 'string' && v) catMap[k] = v;
     }
-    return { days, holidays, cats, catMap, prefs: normPrefs(raw.prefs) };
+    const weeks = {};
+    if (raw.weeks && typeof raw.weeks === 'object') {
+      for (const [k, v] of Object.entries(raw.weeks)) {
+        if (!isISO(k) || dowOf(k) !== 1) continue;
+        const w = normWeek(v);
+        if (weekHasData(w)) weeks[k] = w;
+      }
+    }
+    const cover = window.NWLCover ? window.NWLCover.normalize(raw.cover) : (raw.cover && typeof raw.cover === 'object' ? raw.cover : null);
+    return { days, holidays, cats, catMap, prefs: normPrefs(raw.prefs), weeks, cover };
   }
+  function normWeek(v) {
+    const w = { goals: [], note: '' };
+    if (!v || typeof v !== 'object') return w;
+    if (Array.isArray(v.goals)) w.goals = v.goals.filter(g => g && typeof g.t === 'string')
+      .map(g => ({ id: typeof g.id === 'string' ? g.id : uid(), t: g.t, done: !!g.done }));
+    if (typeof v.note === 'string') w.note = v.note;
+    return w;
+  }
+  const weekHasData = w => !!w && (w.note !== '' || w.goals.length > 0);
   const ensureDay = iso => (state.days[iso] ||= blankDay());
   const dayHasData = d => !!d && (d.attend !== '' || (isHalf(d) && d.pm !== '') || d.remark !== '' || d.assigns.length > 0 || d.tasks.some(t => t.s !== '' || t.t !== ''));
   const hasAnyData = () => Object.values(state.days).some(dayHasData);
@@ -282,6 +305,10 @@
     if (typeof state.cats === 'string') snap.cats = state.cats;
     if (Object.keys(state.catMap).length) snap.catMap = state.catMap;
     snap.prefs = state.prefs;
+    const weeks = {};
+    Object.keys(state.weeks).sort().forEach(k => { if (weekHasData(state.weeks[k])) weeks[k] = state.weeks[k]; });
+    if (Object.keys(weeks).length) snap.weeks = weeks;
+    if (state.cover) snap.cover = state.cover;
     return snap;
   }
 
@@ -292,7 +319,7 @@
       if (!raw) for (const k of OLD_KEYS) { raw = localStorage.getItem(k); if (raw) break; }  // ข้อมูลจากเวอร์ชันก่อน
     } catch (e) { /* storage ถูกบล็อก */ }
     if (raw) { try { state = normState(JSON.parse(raw)); saveNow(); return; } catch (e) { /* ข้อมูลเสีย → เริ่มว่าง */ } }
-    state = { days: {}, holidays: [], cats: null, catMap: {}, prefs: normPrefs(null) };   // เปิดครั้งแรก → ตารางว่าง (นำเข้าไฟล์สำรองได้ที่ปุ่ม "ข้อมูล")
+    state = emptyState();   // เปิดครั้งแรก → ตารางว่าง (นำเข้าไฟล์สำรองได้ที่ปุ่ม "ข้อมูล")
   }
 
   let saveTimer = null;
@@ -615,7 +642,7 @@
       html += `<td class="cell remark ${colCls[i]}" data-c="${i}"><div class="cell-in">
         <div class="sec-label" id="ac-count-${c.iso}">งานมอบหมาย ${assignCount(c.iso)}</div>
         ${as.length ? `<ul class="assigns">${as.map(a => assignHTML(c.iso, a)).join('')}</ul>` : ''}
-        <input type="text" class="as-add" id="aa-${c.iso}" data-date="${c.iso}" placeholder="+ เพิ่มงานมอบหมาย แล้วกด Enter" aria-label="เพิ่มงานมอบหมาย วันที่ ${c.iso}">
+        <div class="as-add-row"><input type="text" class="as-add" id="aa-${c.iso}" data-date="${c.iso}" placeholder="+ เพิ่มงานมอบหมาย แล้วกด Enter" aria-label="เพิ่มงานมอบหมาย วันที่ ${c.iso}" enterkeyhint="done"><button type="button" class="as-add-btn" data-date="${c.iso}" aria-label="เพิ่มงานมอบหมาย วันที่ ${c.iso}">เพิ่ม</button></div>
         <div class="sec-label">โน้ต</div>
         <div class="note-wrap"><textarea class="note remark" id="r-${c.iso}" data-date="${c.iso}" data-field="remark" rows="3" placeholder="+ โน้ต / สรุปประชุม" aria-label="โน้ต วันที่ ${c.iso}"></textarea></div>
       </div></td>`;
@@ -642,7 +669,8 @@
     autosizeAll();
     updateBadge();
     updateEmptyHint();
-    if (tab !== 'grid') renderView();   // Mind Map / แผนผังงาน อัปเดตตามข้อมูลล่าสุดเสมอ
+    if (tab === 'week') renderWeek();   // Weekly / Mind Map / แผนผังงาน อัปเดตตามข้อมูลล่าสุดเสมอ
+    else if (tab !== 'grid') renderView();
   }
   // แถบแนะนำตอนยังไม่มีข้อมูลเลย (เช่น เปิดเว็บครั้งแรกบนโดเมนใหม่)
   function updateEmptyHint() { $('#empty-hint').hidden = hasAnyData(); }
@@ -652,7 +680,7 @@
     const sl = wrap.scrollLeft, st = wrap.scrollTop, py = window.scrollY;
     render();
     wrap.scrollLeft = sl; wrap.scrollTop = st;
-    if (isMobile()) window.scrollTo(0, py);
+    if (isCards()) window.scrollTo(0, py);
     if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
     if ($('#dlg-backlog').open) renderBacklog();
   }
@@ -711,7 +739,7 @@
    * 8) ช่องข้อความขยายตามเนื้อหา
    * ========================================================= */
   function maxFor(el) {
-    if (isMobile()) return el.classList.contains('as-text') ? 320 : 900;   // มือถือ: เลื่อนทั้งหน้า แสดงข้อความเต็ม
+    if (isCards()) return el.classList.contains('as-text') ? 320 : 900;   // มือถือ: เลื่อนทั้งหน้า แสดงข้อความเต็ม
     if (el === document.activeElement) return Math.max(260, Math.round(window.innerHeight * 0.6));
     if (el.classList.contains('as-text')) return 110;
     return el.dataset.field === 'remark' ? 180 : 132;
@@ -723,7 +751,7 @@
     el.classList.toggle('clipped', h > max);
   }
   function autosizeAll() {
-    const els = [...grid.querySelectorAll(isMobile() ? 'td.m-on textarea' : 'textarea')];
+    const els = [...grid.querySelectorAll(isCards() ? 'td.m-on textarea' : 'textarea')];
     els.forEach(el => { el.style.height = 'auto'; });
     const hs = els.map(el => el.scrollHeight + 2);
     els.forEach((el, i) => {
@@ -800,7 +828,7 @@
   grid.addEventListener('input', e => {
     const el = e.target;
     if (el.classList.contains('att-in')) { setOut(el); return; }
-    if (isMobile() && el.matches('textarea.note:not(.remark)')) markEmptySlots();
+    if (isCards() && el.matches('textarea.note:not(.remark)')) markEmptySlots();
     if (el.matches('textarea.note')) {
       const iso = el.dataset.date, day = ensureDay(iso);
       if (el.dataset.field === 'remark') day.remark = el.value;
@@ -826,13 +854,16 @@
     const el = e.target;
     if (!el.classList.contains('as-add') || e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    const text = el.value.trim();
-    if (!text) return;
-    const iso = el.dataset.date;
+    addAssign(el.dataset.date);
+  });
+  function addAssign(iso) {
+    const el = document.getElementById(`aa-${iso}`), text = el ? el.value.trim() : '';
+    if (!text) { if (el) el.focus(); return; }
     ensureDay(iso).assigns.push({ id: uid(), t: text, done: false });
     saveNow();
     refresh(`aa-${iso}`);
-  });
+  }
+  grid.addEventListener('click', e => { const b = e.target.closest('.as-add-btn'); if (b) addAssign(b.dataset.date); });
 
   grid.addEventListener('focusin', e => { if (e.target.tagName === 'TEXTAREA') autosize(e.target); });
   grid.addEventListener('focusout', e => {
@@ -917,7 +948,7 @@
    * 10) เปลี่ยนเดือน / ไปวันที่ที่ต้องการ
    * ========================================================= */
   function scrollToDate(iso, center) {
-    if (isMobile()) {                                   // มือถือ: เปิดวันนั้นแทนการเลื่อนตาราง
+    if (isCards()) {                                   // มือถือ: เปิดวันนั้นแทนการเลื่อนตาราง
       if (!cols.some(c => c.iso === iso)) return false;
       setMobileDay(iso, false);
       return true;
@@ -932,6 +963,7 @@
   function goMonth(y, m) {
     if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; }
     view = { y, m };
+    if (tab === 'week') { const t = todayISO(), p = parseISO(t); wkStart = mondayOf(p.y === y && p.m === m ? t : firstWeekday(y, m)); }
     render();
     wrap.scrollTop = 0;
     scrollToDate(todayISO());
@@ -947,14 +979,14 @@
     else el = document.getElementById(`t-${iso}-0`);
     const td = el && el.closest('td');
     if (!td) return;
-    if (isMobile()) td.scrollIntoView({ block: 'center' });
+    if (isCards()) td.scrollIntoView({ block: 'center' });
     else {
       const headH = grid.tHead ? grid.tHead.offsetHeight : 0;
       wrap.scrollTop = Math.max(0, td.offsetTop - headH - 12);
     }
     td.classList.remove('flash'); void td.offsetWidth; td.classList.add('flash');
     setTimeout(() => td.classList.remove('flash'), 2000);
-    if (!isMobile()) el.focus({ preventScroll: true });   // มือถือ: ไม่เด้งคีย์บอร์ดขึ้นเอง
+    if (!isCards()) el.focus({ preventScroll: true });   // มือถือ: ไม่เด้งคีย์บอร์ดขึ้นเอง
   }
   $('#prev-month').addEventListener('click', () => goMonth(view.y, view.m - 1));
   $('#next-month').addEventListener('click', () => goMonth(view.y, view.m + 1));
@@ -1124,14 +1156,16 @@
     const rd = new FileReader();
     rd.onload = () => {
       try {
-        const prev = { cats: state.cats, catMap: state.catMap, prefs: state.prefs };
+        const prev = { cats: state.cats, catMap: state.catMap, prefs: state.prefs, weeks: state.weeks, cover: state.cover };
         const raw = JSON.parse(rd.result);
         state = normState(raw);
         if (!raw.prefs) state.prefs = prev.prefs;   // ไฟล์รุ่นก่อนไม่มีธีม → ใช้ธีมเดิม
         // ไฟล์สำรองรุ่นก่อนไม่มีหมวดของ Mind Map → ใช้หมวดเดิมในเบราว์เซอร์นี้ต่อ
         if (state.cats === null) state.cats = prev.cats;
         if (!Object.keys(state.catMap).length) state.catMap = prev.catMap;
-        saveNow(); applyPrefs(); render(); scrollToDate(todayISO());
+        if (!raw.weeks) state.weeks = prev.weeks;     // ไฟล์รุ่นก่อนไม่มีหน้า Weekly / หน้าปก → ใช้ของเดิม
+        if (!raw.cover) state.cover = prev.cover;
+        saveNow(); applyPrefs(); render(); scrollToDate(todayISO()); coverRefresh();
         const msg = `นำเข้าแล้ว: ${Object.keys(state.days).length} วันที่มีบันทึก, วันหยุด ${state.holidays.length} วัน`;
         dataMsg(msg); toast(msg);
       } catch (err) { dataMsg('นำเข้าไม่ได้: ไฟล์ต้องเป็น .json ที่สำรองจากแอปนี้'); toast('นำเข้าไม่ได้: ไฟล์ต้องเป็น .json ที่สำรองจากแอปนี้'); }
@@ -1153,8 +1187,8 @@
     });
   }
   armed($('#clear-all'), () => {
-    state.days = {}; saveNow(); render();
-    dataMsg('ล้างบันทึกงานทั้งหมดแล้ว (วันหยุดยังอยู่)');
+    state.days = {}; state.weeks = {}; saveNow(); render();
+    dataMsg('ล้างบันทึกงานและหน้า Weekly ทั้งหมดแล้ว (วันหยุดและหน้าปกยังอยู่)');
   });
 
   // ปิด dialog เมื่อกดปุ่ม × หรือคลิกพื้นหลัง
@@ -1215,7 +1249,7 @@
    *     สร้างใหม่จาก state ทุกครั้งที่เปิดแท็บหรือข้อมูลเปลี่ยน จึงตรงกับตารางงานเสมอ
    * ========================================================= */
   const MM = window.NWLMM;
-  const TABS = ['grid', 'mindmap', 'tree'];
+  const TABS = ['grid', 'week', 'mindmap', 'tree'];
   let tab = 'grid';
   const vw = { scope: 'all', q: '' };
   let lastModel = null, lastCats = null;
@@ -1223,21 +1257,22 @@
   const catsText = () => (typeof state.cats === 'string' && state.cats.trim()) ? state.cats : MM.DEFAULT_CATS;
 
   function setTab(t, keepHash) {
-    if (!TABS.includes(t) || !MM) t = 'grid';
+    if (!TABS.includes(t) || (!MM && t !== 'week')) t = 'grid';
     tab = t;
     document.querySelectorAll('.tabs .tab').forEach(b => {
       const on = b.dataset.tab === t;
       b.setAttribute('aria-selected', String(on));
       b.tabIndex = on ? 0 : -1;
     });
-    const isGrid = t === 'grid';
+    const isGrid = t === 'grid', isWeek = t === 'week';
     wrap.hidden = !isGrid;
-    $('#day-strip').hidden = !isGrid || !matchMedia('(max-width: 640px)').matches;
+    $('#day-strip').hidden = !isGrid || !isCards();
     $('#month-stats').hidden = !isGrid;
-    panel.hidden = isGrid;
-    panel.setAttribute('aria-labelledby', `tab-${t}`);
+    panel.hidden = isGrid || isWeek;
+    weekPanel.hidden = !isWeek;
+    if (!isGrid && !isWeek) panel.setAttribute('aria-labelledby', `tab-${t}`);
     if (!keepHash) history.replaceState(null, '', isGrid ? location.pathname + location.search : `#${t}`);
-    if (isGrid) autosizeAll(); else renderView();
+    if (isGrid) autosizeAll(); else if (isWeek) renderWeek(); else renderView();
   }
 
   function viewRange() {
@@ -1253,7 +1288,7 @@
     return `${TH_MON_S[a.m - 1]}${a.y !== b.y ? ` ${a.y + 543}` : ''} – ${TH_MON_S[b.m - 1]} ${b.y + 543}`;
   }
   function renderView() {
-    if (tab === 'grid' || !MM) return;
+    if (tab === 'grid' || tab === 'week' || !MM) return;
     lastCats = MM.parseCats(catsText());
     lastModel = MM.buildModel(state, lastCats, { range: viewRange(), catMap: state.catMap, query: vw.q });
     const m = lastModel;
@@ -1379,14 +1414,21 @@
    *       เลือกวันจากแถบด้านบน หรือปัดซ้าย/ขวา · ช่อง Task ว่างแสดงแค่ช่องแรกไว้เพิ่มงาน
    * ========================================================= */
   const MQ = matchMedia('(max-width: 640px)');
-  const isMobile = () => MQ.matches;
+  const PEN_LS = 'nwl-task-pen';
+  let penOn = (() => { try { return localStorage.getItem(PEN_LS) === '1'; } catch (e) { return false; } })();
+  const isCards = () => MQ.matches || penOn;            // ดูทีละวันแบบการ์ด: จอมือถือ หรือเปิดโหมดปากกา
+  function syncCardsClass() {
+    const r = document.documentElement;
+    r.classList.toggle('cards', isCards());
+    r.classList.toggle('pen', penOn);
+  }
   let mDay = null;
   const strip = $('#day-strip'), stripList = $('#ds-list');
   const TH_DOW_S = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
   function applyMobileDay() {
-    strip.hidden = !isMobile() || !cols.length || tab !== 'grid';
-    if (!isMobile() || !cols.length) return;
+    strip.hidden = !isCards() || !cols.length || tab !== 'grid';
+    if (!isCards() || !cols.length) return;
     if (!mDay || !cols.some(c => c.iso === mDay)) {
       const today = todayISO();
       mDay = cols.some(c => c.iso === today) ? today : cols[cols[0].iso > today ? 0 : cols.length - 1].iso;
@@ -1455,27 +1497,198 @@
   let sw = null;
   wrap.addEventListener('touchstart', e => {
     const t = e.target;
-    if (!isMobile() || e.touches.length !== 1 || t.closest('select, input, .links, .move-box') || t === document.activeElement) { sw = null; return; }
+    if (!isCards() || penOn || e.touches.length !== 1 || t.closest('select, input, .links, .move-box') || t === document.activeElement) { sw = null; return; }
     sw = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
   }, { passive: true });
   wrap.addEventListener('touchend', e => {
-    if (!sw || !isMobile()) return;
+    if (!sw || !isCards()) return;
     const dx = e.changedTouches[0].clientX - sw.x, dy = e.changedTouches[0].clientY - sw.y;
     if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - sw.t < 700) stepDay(dx < 0 ? 1 : -1);
     sw = null;
   }, { passive: true });
-  grid.addEventListener('focusout', () => { if (isMobile()) setTimeout(markEmptySlots, 0); });
-  const onMQ = () => { render(); if (tab === 'grid') scrollToDate(mDay || todayISO()); else strip.hidden = true; };
+  grid.addEventListener('focusout', () => { if (isCards()) setTimeout(markEmptySlots, 0); });
+  const onMQ = () => { syncCardsClass(); render(); if (tab === 'grid') scrollToDate(mDay || todayISO()); else strip.hidden = true; };
   if (MQ.addEventListener) MQ.addEventListener('change', onMQ); else MQ.addListener(onMQ);
+
+
+  /* =========================================================
+   * 15.6) โหมดปากกา (Apple Pencil / ปากกาอื่น)
+   *       ดูทีละวันแบบการ์ดทุกขนาดจอ ช่องเขียนใหญ่มีเส้นบรรทัด ลายมือแปลงเป็นตัวอักษรด้วย Scribble ของเครื่อง
+   *       ค่าเปิด/ปิดเก็บแยกในแต่ละเครื่อง (ไม่ซิงก์)
+   * ========================================================= */
+  function setPen(on, quiet) {
+    penOn = on;
+    try { if (on) localStorage.setItem(PEN_LS, '1'); else localStorage.removeItem(PEN_LS); } catch (e) { /* ไม่เป็นไร */ }
+    syncCardsClass();
+    $('#pen-toggle').setAttribute('aria-pressed', String(on));
+    render();
+    if (tab === 'grid') { scrollToDate(mDay || todayISO()); window.scrollTo(0, 0); }
+    if (quiet) return;
+    if (on) toast('เปิดโหมดปากกาแล้ว — เขียนลงช่องไหนก็ได้ ลายมือจะกลายเป็นตัวอักษร (iPad: เปิด Scribble ที่ ตั้งค่า › Apple Pencil)', [{ label: 'เข้าใจแล้ว', fn: () => {} }]);
+    else toast('ปิดโหมดปากกาแล้ว');
+  }
+  $('#pen-toggle').addEventListener('click', () => setPen(!penOn));
+  // ใช้ปากกาครั้งแรกโดยยังไม่เปิดโหมดปากกา → ชวนเปิด (ครั้งเดียวต่อการเปิดเว็บ)
+  let penHinted = false;
+  document.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'pen' || penOn || penHinted || e.target.closest('#cover')) return;
+    penHinted = true;
+    toast('ใช้ปากกาอยู่ใช่ไหม? เปิดโหมดปากกาเพื่อเขียนลงช่องได้ง่ายขึ้น', [{ label: 'เปิดโหมดปากกา', fn: () => setPen(true) }]);
+  }, { passive: true, capture: true });
+
+  /* =========================================================
+   * 15.7) Weekly: ภาพรวมงานทั้งสัปดาห์ (จันทร์–ศุกร์ · เสาร์–อาทิตย์แสดงเมื่อมีบันทึก)
+   *       + เป้าหมาย / โน้ตประจำสัปดาห์ (state.weeks[วันจันทร์])
+   * ========================================================= */
+  const weekPanel = $('#week-panel'), weekGrid = $('#week-grid');
+  const mondayOf = iso => addDays(iso, -((dowOf(iso) + 6) % 7));
+  let wkStart = mondayOf(todayISO());
+  function isoWeekNo(mon) {
+    const t = parseISO(addDays(mon, 3));
+    return Math.floor((Date.UTC(t.y, t.m - 1, t.d) - Date.UTC(t.y, 0, 1)) / 864e5 / 7) + 1;
+  }
+  function firstWeekday(y, m) { let d = toISO(y, m, 1); while (dowOf(d) === 0 || dowOf(d) === 6) d = addDays(d, 1); return d; }
+  const ensureWeek = k => (state.weeks[k] ||= { goals: [], note: '' });
+  const ST_OF = Object.fromEntries(STATUSES.map(s => [s.sym, s]));
+  const wkSize = el => { el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
+
+  function weekAttendHTML(d) {
+    if (isHalf(d)) {
+      const am = ATTEND_OF[d.attend], pm = ATTEND_OF[d.pm];
+      if (am || pm) return `<span class="att-tag half">${[['ช', am], ['บ', pm]].map(([l, a]) => `<i data-k="${a ? a.k : 'none'}">${l} ${a ? `${a.sym}<span class="lbl"> ${a.short}</span>` : '–'}</i>`).join('')}</span>`;
+    }
+    const a = ATTEND_OF[d && d.attend];
+    return a ? `<span class="att-tag" data-k="${a.k}">${a.sym} ${a.short}</span>` : '';
+  }
+  function weekDayHTML(iso, hol) {
+    const d = state.days[iso], p = parseISO(iso), w = dowOf(iso), today = iso === todayISO();
+    const tasks = d ? d.tasks.filter(t => t.t.trim()) : [];
+    const as = d ? d.assigns : [];
+    const rm = d ? d.remark.trim() : '';
+    let h = `<article class="wk-day${today ? ' today' : ''}${w === 0 || w === 6 ? ' weekend' : ''}${hol ? ' hol' : ''}" aria-label="${TH_DOW_FULL[w]} ${p.d} ${TH_MONTHS[p.m - 1]}">
+      <header class="wk-dh"><span class="wk-dn">${p.d}</span><span class="wk-dw"><b>${TH_DOW_FULL[w]}</b><small>${TH_MON_S[p.m - 1]}</small></span>
+      <span class="wk-tags">${today ? '<span class="today-tag">วันนี้</span>' : ''}${d ? weekAttendHTML(d) : ''}</span></header>`;
+    if (hol) h += `<p class="wk-hol">วันหยุด · ${esc(hol)}</p>`;
+    if (d && hasOut(d) && d.out && (d.out.from || d.out.place)) {
+      h += `<p class="wk-out">↗ ${esc([d.out.from && d.out.to ? `${d.out.from}–${d.out.to}` : '', d.out.place].filter(Boolean).join(' · '))}</p>`;
+    }
+    if (tasks.length) h += `<ul class="wk-tasks">${tasks.map(t => {
+      const st = ST_OF[t.s];
+      return `<li data-k="${st ? st.k : 'none'}"><span class="wk-st" title="${st ? st.label : 'ยังไม่ระบุสถานะ'}">${st ? st.sym : ''}</span><span class="wk-t">${esc(t.t.trim())}</span></li>`;
+    }).join('')}</ul>`;
+    if (as.length) h += `<p class="wk-sub">งานมอบหมาย</p><ul class="wk-as">${as.map(a => `<li class="${a.done ? 'done' : ''}"><span class="wk-box">${a.done ? '✓' : ''}</span><span class="wk-t">${esc(a.t)}${a.due ? ` <small>ส่ง ${fmtShort(a.due)}</small>` : ''}</span></li>`).join('')}</ul>`;
+    if (rm) h += `<p class="wk-rm"><span>${esc(rm)}</span></p>`;
+    if (!tasks.length && !as.length && !rm && !hol) h += '<p class="wk-empty">ยังไม่มีบันทึก</p>';
+    return h + '</article>';
+  }
+  function goalHTML(g) {
+    return `<li class="wg${g.done ? ' done' : ''}" data-id="${esc(g.id)}">
+      <input type="checkbox" class="wg-check" aria-label="ทำสำเร็จแล้ว"${g.done ? ' checked' : ''}>
+      <textarea class="wg-text" rows="1" aria-label="เป้าหมาย">${esc(g.t)}</textarea>
+      <button type="button" class="wg-del" aria-label="ลบเป้าหมายนี้">×</button></li>`;
+  }
+  function renderWeek() {
+    if (tab !== 'week') return;
+    const k = wkStart, a = parseISO(k), b = parseISO(addDays(k, 4));
+    $('#wk-title').textContent = `สัปดาห์ที่ ${isoWeekNo(k)}`;
+    $('#wk-range').textContent = `${a.d} ${TH_MON_S[a.m - 1]}${a.y !== b.y ? ` ${a.y + 543}` : ''} – ${b.d} ${TH_MON_S[b.m - 1]} ${b.y + 543}`;
+    $('#wk-this').disabled = k === mondayOf(todayISO());
+    const hol = new Map(state.holidays.map(x => [x.date, x.name]));
+    const wk = state.weeks[k] || { goals: [], note: '' };
+    let h = `<section class="wk-goals" aria-labelledby="wg-h">
+      <h3 id="wg-h">เป้าหมายสัปดาห์นี้ <span class="wk-gc" id="wk-gc"></span></h3>
+      <ul class="wg-list" id="wg-list">${wk.goals.map(goalHTML).join('')}</ul>
+      <div class="wg-add"><label for="wg-new" class="sr-only">เพิ่มเป้าหมาย</label>
+        <input type="text" id="wg-new" class="wg-new" placeholder="+ เพิ่มเป้าหมาย" autocomplete="off" enterkeyhint="done">
+        <button type="button" class="btn sm" id="wg-add">เพิ่ม</button></div>
+    </section>`;
+    for (let i = 0; i < 7; i++) {
+      const iso = addDays(k, i);
+      if (i >= 5 && !dayHasData(state.days[iso])) continue;
+      h += weekDayHTML(iso, hol.get(iso));
+      if (i === 4) h += `<section class="wk-note"><h3><label for="wk-note">โน้ตประจำสัปดาห์</label></h3>
+        <textarea id="wk-note" class="wk-note-ta" placeholder="สรุปสัปดาห์ สิ่งที่ได้เรียนรู้ หรือเรื่องที่ต้องตามต่อ"></textarea></section>`;
+    }
+    weekGrid.innerHTML = h;
+    $('#wk-note').value = wk.note;
+    updGoalCount();
+    weekGrid.querySelectorAll('textarea').forEach(wkSize);
+  }
+  function updGoalCount() {
+    const w = state.weeks[wkStart], n = w ? w.goals.length : 0;
+    $('#wk-gc').textContent = n ? `${w.goals.filter(g => g.done).length}/${n}` : '';
+  }
+  function setWeek(k) {
+    wkStart = k;
+    const t = parseISO(addDays(k, 3));                       // เดือนของสัปดาห์ = เดือนของวันพฤหัส
+    if (t.y !== view.y || t.m !== view.m) { view = { y: t.y, m: t.m }; mDay = null; render(); }
+    else renderWeek();
+  }
+  $('#wk-prev').addEventListener('click', () => setWeek(addDays(wkStart, -7)));
+  $('#wk-next').addEventListener('click', () => setWeek(addDays(wkStart, 7)));
+  $('#wk-this').addEventListener('click', () => setWeek(mondayOf(todayISO())));
+
+  const goalOf = el => { const li = el.closest('li'); return li && state.weeks[wkStart] && state.weeks[wkStart].goals.find(g => g.id === li.dataset.id); };
+  function addGoal() {
+    const inp = $('#wg-new'), t = inp.value.trim();
+    if (!t) { inp.focus(); return; }
+    const g = { id: uid(), t, done: false };
+    ensureWeek(wkStart).goals.push(g);
+    $('#wg-list').insertAdjacentHTML('beforeend', goalHTML(g));
+    wkSize($('#wg-list').lastElementChild.querySelector('textarea'));
+    inp.value = ''; inp.focus();
+    updGoalCount(); saveNow();
+  }
+  function removeGoal(li) {
+    const w = state.weeks[wkStart];
+    if (!w || !li) return;
+    w.goals = w.goals.filter(g => g.id !== li.dataset.id);
+    li.remove(); updGoalCount(); saveNow();
+  }
+  weekGrid.addEventListener('change', e => {
+    const c = e.target.closest('.wg-check');
+    const g = c && goalOf(c);
+    if (!g) return;
+    g.done = c.checked;
+    c.closest('li').classList.toggle('done', g.done);
+    updGoalCount(); save();
+  });
+  weekGrid.addEventListener('input', e => {
+    const el = e.target;
+    if (el.id === 'wk-note') { ensureWeek(wkStart).note = el.value; wkSize(el); save(); return; }
+    if (el.classList.contains('wg-text')) {
+      const g = goalOf(el);
+      if (g) g.t = el.value.replace(/\n+/g, ' ');
+      wkSize(el); save();
+    }
+  });
+  weekGrid.addEventListener('keydown', e => {
+    if (e.isComposing || e.key !== 'Enter') return;
+    if (e.target.id === 'wg-new') { e.preventDefault(); addGoal(); }
+    else if (e.target.classList.contains('wg-text')) { e.preventDefault(); $('#wg-new').focus(); }
+  });
+  weekGrid.addEventListener('click', e => {
+    if (e.target.closest('#wg-add')) { addGoal(); return; }
+    const del = e.target.closest('.wg-del');
+    if (del) removeGoal(del.closest('li'));
+  });
+  weekGrid.addEventListener('focusout', e => {
+    const el = e.target;
+    if (el.classList.contains('wg-text') && !el.value.trim()) removeGoal(el.closest('li'));
+  });
 
   /* =========================================================
    * 16) ธีมสีและดอกไม้ตกแต่ง (ค่าอยู่ใน state.prefs → ติดไปกับไฟล์สำรองและการซิงก์)
    * ========================================================= */
   const PALETTE_LS = 'nwl-task-palette';          // boot.js อ่านค่านี้ก่อนหน้าเว็บแสดง กันสีกะพริบ
+  const COVER_LS = 'nwl-task-cover';              // boot.js: ซ่อนหน้างานไว้ก่อนระหว่างรอหน้าปก
   function applyPrefs() {
     const p = state.prefs, root = document.documentElement;
     if (p.palette) root.dataset.palette = p.palette; else delete root.dataset.palette;
-    try { if (p.palette) localStorage.setItem(PALETTE_LS, p.palette); else localStorage.removeItem(PALETTE_LS); } catch (e) { /* ไม่เป็นไร */ }
+    try {
+      if (p.palette) localStorage.setItem(PALETTE_LS, p.palette); else localStorage.removeItem(PALETTE_LS);
+      localStorage.setItem(COVER_LS, p.cover ? '1' : '0');
+    } catch (e) { /* ไม่เป็นไร */ }
     document.body.classList.toggle('deco-on', p.flowers);
     const paper = getComputedStyle(root).getPropertyValue('--paper').trim();
     if (paper) document.querySelectorAll('meta[name="theme-color"]').forEach(m => { if (!m.media || matchMedia(m.media).matches) m.content = paper; });
@@ -1513,6 +1726,7 @@
       <span class="theme-dots" aria-hidden="true">${t.colors.map(c => `<i style="background:${c}"></i>`).join('')}</span>
       <span class="theme-name">${esc(t.name)}</span></button>`).join('');
     $('#theme-flowers').checked = state.prefs.flowers;
+    $('#theme-cover').checked = state.prefs.cover;
   }
   $('#open-theme').addEventListener('click', () => { renderThemeGrid(); dlgTheme.showModal(); });
   $('#theme-grid').addEventListener('click', e => {
@@ -1532,6 +1746,25 @@
     n.focus(); n.click();
   });
   $('#theme-flowers').addEventListener('change', e => { state.prefs = { ...state.prefs, flowers: e.target.checked }; applyPrefs(); save(); });
+
+  /* =========================================================
+   * 16.5) หน้าปกสมุด (ดู cover.js) — ข้อมูลปกอยู่ใน state.cover จึงซิงก์ข้ามเครื่องได้
+   * ========================================================= */
+  const Cover = window.NWLCover;
+  function coverRefresh() { if (Cover) Cover.refresh(); }
+  if (Cover) {
+    Cover.mount({
+      get: () => state.cover,
+      set: c => { state.cover = Cover.normalize(c); save(); },
+      toast,
+      themes: THEMES,
+      onOpen: () => { if (tab === 'grid') { autosizeAll(); scrollToDate(mDay || todayISO()); } }
+    });
+  } else $('#open-cover').hidden = true;
+  $('#open-cover').addEventListener('click', () => { if (Cover) Cover.show(); });
+  $('#theme-cover').addEventListener('change', e => { state.prefs = { ...state.prefs, cover: e.target.checked }; applyPrefs(); save(); });
+  $('#theme-cover-edit').addEventListener('click', () => { if (!Cover) return; dlgTheme.close(); Cover.show({ edit: true }); });
+  armed($('#theme-cover-reset'), () => { state.cover = null; save(); coverRefresh(); toast('กลับไปใช้ปกตั้งต้นแล้ว'); });
 
   /* =========================================================
    * 17) ซิงก์ข้ามเครื่อง (api/sync.js + Vercel Blob แบบส่วนตัว)
@@ -1554,7 +1787,9 @@
   function toPayload(n) {
     const days = {};
     Object.keys(n.days).sort().forEach(k => { if (dayHasData(n.days[k])) days[k] = n.days[k]; });
-    return { app: 'NWL Task', version: DATA_VERSION, days, holidays: n.holidays, cats: n.cats, catMap: n.catMap, prefs: n.prefs };
+    const weeks = {};
+    Object.keys(n.weeks || {}).sort().forEach(k => { if (weekHasData(n.weeks[k])) weeks[k] = n.weeks[k]; });
+    return { app: 'NWL Task', version: DATA_VERSION, days, holidays: n.holidays, cats: n.cats, catMap: n.catMap, prefs: n.prefs, weeks, cover: n.cover || null };
   }
   const localPayload = () => toPayload(normState(JSON.parse(JSON.stringify(snapshot()))));
   function merge3(L, R, B, prefer) {
@@ -1566,11 +1801,17 @@
       return prefer === 'remote' ? r : l;           // แก้ทั้งสองฝั่ง
     };
     const out = { app: 'NWL Task', version: DATA_VERSION, days: {} };
-    new Set([...Object.keys(L.days), ...Object.keys(R.days), ...Object.keys(B.days || {})]).forEach(k => {
-      const v = pick(L.days[k], R.days[k], (B.days || {})[k]);
-      if (v !== undefined) out.days[k] = v;
+    // รวมทีละวัน และทีละสัปดาห์ (หน้า Weekly)
+    ['days', 'weeks'].forEach(f => {
+      const l = L[f] || {}, r = R[f] || {}, b = B[f] || {};
+      out[f] = {};
+      new Set([...Object.keys(l), ...Object.keys(r), ...Object.keys(b)]).forEach(k => {
+        const v = pick(l[k], r[k], b[k]);
+        if (v !== undefined) out[f][k] = v;
+      });
     });
     ['holidays', 'cats', 'catMap', 'prefs'].forEach(f => { out[f] = pick(L[f], R[f], B[f]); });
+    out.cover = pick(L.cover || undefined, R.cover || undefined, B.cover || undefined) || null;   // ไม่มีปก = ยังใช้ปกตั้งต้น
     return out;
   }
   async function syncApi(op, extra = {}, key = syncCfg.key) {
@@ -1585,6 +1826,7 @@
   }
   const isEditing = () => {
     const a = document.activeElement;
+    if (window.NWLCover && NWLCover.isEditing()) return true;            // กำลังตกแต่งปก → รอให้เสร็จก่อน
     return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/checkbox|file|radio/.test(a.type))) && !a.closest('#dlg-data');
   };
   function applyMerged(m) {
@@ -1596,6 +1838,7 @@
     applyPrefs();
     refresh();
     if (keepTab !== 'grid') renderView();
+    coverRefresh();
   }
   function setSync(st, extra) {
     syncState = st;
@@ -1757,16 +2000,20 @@
   load();
   injectDeco();
   applyPrefs();
+  syncCardsClass();
+  $('#pen-toggle').setAttribute('aria-pressed', String(penOn));
   render();
   setTab(location.hash.slice(1) || 'grid', true);
   setSaveStatus('saved');
   setSync(syncCfg.key ? 'idle' : 'off');
   if (syncCfg.key) setTimeout(() => syncNow('start'), 300);
   requestAnimationFrame(() => scrollToDate(todayISO()));
+  if (Cover && state.prefs.cover) Cover.show();          // เปิดเว็บแล้วเจอหน้าปกก่อน
+  document.documentElement.classList.remove('cover-boot');
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { autosizeAll(); scrollToDate(todayISO()); });
   let rz = null;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(autosizeAll, 150); });
 
   // สำหรับทดสอบ/ดีบัก
-  window.NWL = { daySummary, openItems, state: () => state, model: () => lastModel };
+  window.NWL = { daySummary, openItems, state: () => state, model: () => lastModel, setPen, setWeek, weekStart: () => wkStart };
 })();
