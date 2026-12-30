@@ -141,6 +141,16 @@ html.cover-boot #app { visibility: hidden; animation: nwl-reveal 0s 2.5s forward
   box-shadow: 0 12px 30px -16px rgba(0, 0, 0, .45);
 }
 .cv-tip { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.cv-cats {
+  display: flex; gap: 6px; overflow-x: auto; flex: none; margin: -2px -2px 0; padding: 2px 2px 4px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.cv-cats::-webkit-scrollbar { display: none; }
+.cv-cat { flex: none; white-space: nowrap; padding: 7px 12px; }
+.cv-cat small { font: 500 11px/1 var(--font-mono); opacity: .6; }
+.cv-cat[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--sheet); }
+.cv-cat[aria-selected="true"] small { opacity: .85; }
+.cv-sheet[data-sheet="stickers"] { max-height: min(40vh, 340px); }
 .cv-stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); grid-auto-rows: 60px; gap: 6px; }
 .cv-st { height: 60px; min-width: 0; display: grid; place-items: center; padding: 9px; border-radius: 12px; background: #1E1E1E; overflow: hidden; transition: transform .12s; }
 .cv-st:hover { transform: scale(1.06); }
