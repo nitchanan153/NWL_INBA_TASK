@@ -8,6 +8,10 @@
  *           { op: 'pull' }                   → { etag, savedAt, data }
  *           { op: 'push', etag, data }       → { etag, savedAt } หรือ 409 พร้อมข้อมูลล่าสุดถ้ามีเครื่องอื่นบันทึกก่อน
  *
+ * "etag" ที่ส่งให้เบราว์เซอร์คือเลขรุ่นของข้อมูล (rev) ที่เก็บในไฟล์เอง เช่น "r12"
+ *   ไม่ใช้ ETag ของ Blob เพราะ get() คืน ETag แบบ weak จาก CDN (W/"...") ซึ่งใช้กับ put({ ifMatch }) ไม่ได้
+ *   → เดิมการบันทึกทุกครั้งหลังครั้งแรกจึงถูกปฏิเสธ (409) และซิงก์ไม่สำเร็จ
+ *
  * ต้องเชื่อม Blob store (แบบ Private) กับโปรเจกต์ใน Vercel ก่อน: Storage → Create → Blob → Connect Project
  * รหัสซิงก์ไม่ได้เก็บตรง ๆ — เก็บเฉพาะค่า PBKDF2 (มี salt) ไว้ใน Blob
  */
@@ -32,10 +36,13 @@ const monthKey = () => new Date().toISOString().slice(0, 7);
 const derive = (key, salt) => pbkdf2Sync(key, Buffer.from(salt, 'base64'), ITER, 32, 'sha256');
 
 async function readJSON(path) {
-  const r = await get(path, { access: 'private', useCache: false });
+  const r = await get(path, { access: 'private', useCache: false });   // useCache:false = อ่านจากต้นทางเสมอ (ล่าสุด)
   if (!r || r.statusCode !== 200) return null;
-  return { etag: r.blob.etag, body: JSON.parse(await new Response(r.stream).text()) };
+  const body = JSON.parse(await new Response(r.stream).text());
+  return { etag: r.blob.etag, body, rev: revTag(body) };
 }
+const revOf = body => (body && Number.isInteger(body.rev) && body.rev > 0 ? body.rev : 0);
+const revTag = body => `r${revOf(body)}`;
 async function writeJSON(path, body, opts) {
   return put(path, JSON.stringify(body), {
     access: 'private', contentType: 'application/json', addRandomSuffix: false, cacheControlMaxAge: 60, ...opts
@@ -64,24 +71,22 @@ async function checkKey(key) {
 
 const validData = d => d && typeof d === 'object' && d.app === 'NWL Task' && d.days && typeof d.days === 'object';
 
+// บันทึกแบบมีเงื่อนไข: ต้องอ้างรุ่นล่าสุด (rev) ถ้าไม่ตรงแปลว่ามีเครื่องอื่นบันทึกก่อน → 409 พร้อมข้อมูลล่าสุดให้รวมใหม่
+const conflict = cur => send({ error: 'conflict', etag: cur ? cur.rev : null, savedAt: cur?.body.savedAt || null, data: cur ? cur.body.data : null }, 409);
 async function saveData(data, etag) {
   const cur = await readJSON(DATA_PATH);
-  if ((cur ? cur.etag : null) !== (etag || null)) {
-    return send({ error: 'conflict', etag: cur ? cur.etag : null, savedAt: cur?.body.savedAt || null, data: cur ? cur.body.data : null }, 409);
-  }
+  if ((cur ? cur.rev : null) !== (etag || null)) return conflict(cur);
   const m = monthKey();
   const writes = cur && cur.body.writes && cur.body.writes.month === m ? cur.body.writes.n : 0;
   if (writes >= MONTHLY_WRITE_CAP) return send({ error: 'quota', writes, cap: MONTHLY_WRITE_CAP }, 429);
-  const body = { v: 1, savedAt: new Date().toISOString(), writes: { month: m, n: writes + 1 }, data };
+  const body = { v: 1, rev: revOf(cur && cur.body) + 1, savedAt: new Date().toISOString(), writes: { month: m, n: writes + 1 }, data };
   try {
-    const res = await writeJSON(DATA_PATH, body, cur ? { allowOverwrite: true, ifMatch: cur.etag } : { allowOverwrite: false });
-    return send({ etag: res.etag, savedAt: body.savedAt, writes: writes + 1, cap: MONTHLY_WRITE_CAP });
+    await writeJSON(DATA_PATH, body, { allowOverwrite: !!cur });
+    return send({ etag: revTag(body), savedAt: body.savedAt, writes: writes + 1, cap: MONTHLY_WRITE_CAP });
   } catch (e) {
-    // มีเครื่องอื่นบันทึกแทรกระหว่างนี้ → ส่งข้อมูลล่าสุดกลับไปให้รวมใหม่
+    // ไฟล์ถูกสร้างโดยเครื่องอื่นพร้อมกัน (ครั้งแรก) → ส่งข้อมูลล่าสุดกลับไปให้รวมใหม่
     const now = await readJSON(DATA_PATH);
-    if (e instanceof BlobPreconditionFailedError || (now && (!cur || now.etag !== cur.etag))) {
-      return send({ error: 'conflict', etag: now ? now.etag : null, savedAt: now?.body.savedAt || null, data: now ? now.body.data : null }, 409);
-    }
+    if (e instanceof BlobPreconditionFailedError || (now && (!cur || now.rev !== cur.rev))) return conflict(now);
     throw e;
   }
 }
@@ -112,7 +117,7 @@ export default {
         authMemo = null;
         // มีข้อมูลบนคลาวด์อยู่แล้ว (เช่น ตั้งรหัสใหม่หลังลบ auth.json) → ไม่เขียนทับ ให้เครื่องนั้นดึงไปรวมแทน
         const cur = await readJSON(DATA_PATH);
-        if (cur) return send({ etag: cur.etag, savedAt: cur.body.savedAt, existing: true });
+        if (cur) return send({ etag: cur.rev, savedAt: cur.body.savedAt, existing: true });
         if (!validData(body.data)) return send({ etag: null, savedAt: null });
         return saveData(body.data, null);
       }
@@ -125,7 +130,7 @@ export default {
         const cur = await readJSON(DATA_PATH);
         if (!cur) return send({ etag: null, savedAt: null, data: null });
         const m = monthKey();
-        return send({ etag: cur.etag, savedAt: cur.body.savedAt, data: cur.body.data,
+        return send({ etag: cur.rev, savedAt: cur.body.savedAt, data: cur.body.data,
           writes: cur.body.writes && cur.body.writes.month === m ? cur.body.writes.n : 0, cap: MONTHLY_WRITE_CAP });
       }
       if (op === 'push') {
